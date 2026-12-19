@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy &amp; Zero-Upload Architecture — Diocron by Solren Dynamics</title>
+  <meta name="description" content="How the Diocron Migration Analyzer operates 100% client-side offline in your browser with zero file uploads.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23144a8a'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff' text-anchor='middle'%3EDC%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">DC</div>
+        <div class="brand-text">
+          <span class="brand-name">Diocron</span>
+          <span class="brand-sub">by Solren Dynamics</span>
+        </div>
+      </a>
+      <nav class="header-nav">
+        <a href="index.html#analyzer">Back to Migration Analyzer</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container" style="max-width:780px;">
+      <div class="panel" style="padding:32px;">
+        <p class="section-kicker">Privacy &amp; Security Policy</p>
+        <h1 style="margin:0 0 12px;font-size:28px;letter-spacing:-0.02em;">Zero-Upload Client-Side Architecture</h1>
+        <p style="color:var(--ink-secondary);"><em>Last updated: December 19, 2026</em></p>
+
+        <h2 style="font-size:18px;margin-top:24px;">1. Scheduler Export Files Never Leave Your Browser</h2>
+        <p>The Diocron Migration Analyzer parses VisualCron (<code>VC-Settings.zip</code> / <code>jobs.xml</code>), Windows Task Scheduler (<code>.xml</code>), RoboTask (<code>.tsk</code>), and Crontab files exclusively inside your local browser JavaScript runtime using standard browser APIs (<code>FileReader</code> / <code>ArrayBuffer</code> / <code>DecompressionStream</code> / <code>DOMParser</code>). No file contents are ever transmitted to Solren Dynamics or any third-party server.</p>
+
+        <h2 style="font-size:18px;margin-top:24px;">2. Automatic Secret File Skipping</h2>
+        <p>When you drop a VisualCron ZIP archive, Diocron explicitly ignores any archive entries whose filenames indicate credentials, connections, certificates, SSH keys, PGP keyrings, or license files. We still recommend unchecking Credentials and Connections when exporting from VisualCron as defense in depth.</p>
+
+        <h2 style="font-size:18px;margin-top:24px;">3. Zero Analytics Trackers or Cookies</h2>
+        <p>This static site sets no tracking cookies, runs no third-party ad/analytics scripts, and stores no uploaded job configurations in <code>localStorage</code> or <code>IndexedDB</code>. Refreshing the page clears all parsed data from browser RAM.</p>
+
+        <h2 style="font-size:18px;margin-top:24px;">4. Voluntary Early-Access Contact</h2>
+        <p>If you choose to join the Diocron Early Access list or email <a href="mailto:SolrenDynamics@gmail.com">SolrenDynamics@gmail.com</a>, we collect only the information you explicitly submit (your email, scheduler type, server count, feature notes, and—only if you leave the checkbox checked—the redacted task-type counts containing zero job names, file paths, usernames, or hostnames). You may request deletion of your email at any time.</p>
+
+        <p style="margin-top:28px;"><a href="index.html" class="btn btn-outline btn-sm">&larr; Return to Diocron Migration Analyzer</a></p>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

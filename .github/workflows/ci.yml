@@ -1,0 +1,39 @@
+name: Diocron Phase 1 CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-parsers-and-links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run offline parser, ZIP & redaction unit tests
+        run: node tests/parsers.test.js
+      - name: Verify local HTML links and assets exist
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const htmlFiles = fs.readdirSync(".").filter(f => f.endsWith(".html"));
+            for (const file of htmlFiles) {
+              const content = fs.readFileSync(file, "utf8");
+              const refs = [...content.matchAll(/(?:href|src)="([^"]+)"/g)].map(m => m[1]);
+              for (const r of refs) {
+                if (/^(https?:|mailto:|#|data:)/i.test(r)) continue;
+                const clean = r.split("#")[0].split("?")[0];
+                if (!clean) continue;
+                if (!fs.existsSync(path.join(".", clean))) {
+                  console.error("BROKEN LINK in " + file + ": " + r);
+                  process.exit(1);
+                }
+              }
+            }
+            console.log("✓ Verified all internal links across " + htmlFiles.length + " HTML pages.");
+          '

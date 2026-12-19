@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Windows Task Scheduler Migration &amp; Bulk Export Audit — Diocron</title>
+  <meta name="description" content="Bulk-export Windows Task Scheduler XML files safely with PowerShell and audit InteractiveToken traps, mapped drive hazards, and deprecated actions 100% offline.">
+  <meta property="og:title" content="Windows Task Scheduler Bulk Export &amp; Migration Audit — Diocron">
+  <meta property="og:description" content="Download a read-only PowerShell script to bundle your Windows Server scheduled tasks and catch silent failure hazards offline.">
+  <meta property="og:type" content="article">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23144a8a'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff' text-anchor='middle'%3EDC%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">DC</div>
+        <div class="brand-text">
+          <span class="brand-name">Diocron</span>
+          <span class="brand-sub">by Solren Dynamics</span>
+        </div>
+      </a>
+      <nav class="header-nav">
+        <a href="index.html#analyzer">Offline Analyzer</a>
+        <a href="visualcron-alternative.html">VisualCron 2027 Guide</a>
+        <a href="diocron-vs-dagu.html">Diocron vs Dagu</a>
+        <a href="index.html#early-access" class="header-cta">Join Early Access</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <p class="hero-kicker">Windows Server Operations · Zero-Upload Audit</p>
+        <h1>Escaping Windows Task Scheduler Sprawl Across Servers</h1>
+        <p class="hero-lead">
+          Windows Task Scheduler works until you have 80 undocumented XML tasks scattered across 6 servers—with silent exit codes, expired passwords, mapped-drive failures, and zero SFTP/SMB file-drop triggers. Export your entire server in one read-only PowerShell command and audit every hidden hazard offline.
+        </p>
+        <div class="hero-actions">
+          <a href="scripts/Export-SchedulerAudit.ps1" download class="btn btn-primary">Download Export-SchedulerAudit.ps1</a>
+          <a href="index.html#analyzer" class="btn btn-secondary-dark">Open Offline Analyzer</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container" style="max-width:920px;">
+        <div class="panel" style="padding:26px;margin-bottom:24px;">
+          <h2 style="margin:0 0 10px;font-size:20px;">1-Command Safe Bulk Export (Read-Only PowerShell)</h2>
+          <p style="color:var(--ink-secondary);margin:0 0 12px;">
+            Run our readable <a href="scripts/Export-SchedulerAudit.ps1">Export-SchedulerAudit.ps1</a> on any Windows Server—or paste this one-liner directly in PowerShell. It skips built-in <code>\Microsoft\</code> OS tasks, touches zero credentials, and outputs a single ZIP you can drop straight into the browser analyzer:
+          </p>
+          <pre style="background:#12171f;color:#e6edf6;padding:16px;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.55;"><code>$out = "$env:TEMP\wts-audit"; New-Item $out -ItemType Directory -Force | Out-Null
+Get-ScheduledTask | Where-Object { $_.TaskPath -notlike "\Microsoft\*" } | ForEach-Object {
+  $safe = ($_.TaskPath.Trim('\') + "_" + $_.TaskName) -replace '[^A-Za-z0-9._-]','_'
+  Export-ScheduledTask $_.TaskName $_.TaskPath | Out-File "$out\$safe.xml" -Encoding UTF8
+}
+Compress-Archive "$out\*" ".\TaskScheduler-$env:COMPUTERNAME.zip" -Force</code></pre>
+        </div>
+
+        <div class="panel" style="padding:26px;">
+          <h2 style="margin:0 0 12px;font-size:20px;">4 Hidden Task Scheduler Failure Modes Diocron Flags Automatically</h2>
+          <ul class="tier-features" style="gap:12px;">
+            <li><strong><code>InteractiveToken</code> Traps:</strong> Tasks that quietly stop running the moment an admin logs out of an RDP session instead of using headless service-account impersonation.</li>
+            <li><strong>Mapped Drive Letters (<code>M:\</code>, <code>Z:\</code>):</strong> Scripts referencing user-session mapped drives that fail under non-interactive service contexts unless converted to UNC paths.</li>
+            <li><strong>Disabled Execution Timeouts (<code>PT0S</code>):</strong> Hung PowerShell or WinSCP processes that sit forever in <em>Running</em> state and block subsequent scheduled runs.</li>
+            <li><strong>Deprecated Actions &amp; COM Handlers:</strong> Legacy <code>SendEmail</code>, <code>ShowMessage</code>, and opaque <code>ComHandler</code> CLSIDs that break on modern Windows Server builds.</li>
+          </ul>
+          <div style="margin-top:20px;">
+            <a href="index.html#analyzer" class="btn btn-primary btn-sm">Drop Your Export ZIP Into Diocron Analyzer</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong style="color:#ffffff;">Diocron</strong> · Built by <strong>Solren Dynamics</strong></div>
+      <div class="footer-links">
+        <a href="index.html">Analyzer Home</a>
+        <a href="visualcron-alternative.html">VisualCron 2027 Guide</a>
+        <a href="diocron-vs-dagu.html">Diocron vs Dagu</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

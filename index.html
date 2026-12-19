@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diocron — Windows Server Job Scheduler &amp; Free Offline Migration Analyzer</title>
+  <meta name="description" content="Audit VisualCron (VC-Settings.zip / jobs.xml), Windows Task Scheduler XML, RoboTask (.tsk), and Crontab exports 100% offline in your browser. Modern .NET 10 Windows Server job &amp; file-watcher scheduler with perpetual air-gapped licensing.">
+  <meta property="og:title" content="Diocron — Windows Server Job Scheduler &amp; Free Offline Migration Analyzer">
+  <meta property="og:description" content="Audit VisualCron (VC-Settings.zip), Windows Task Scheduler XML, RoboTask (.tsk), and Crontab exports 100% client-side offline. Escape $3,499–$7,029/yr 2027 renewals.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://solrendynamics.github.io/Diocron/">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23144a8a'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff' text-anchor='middle'%3EDC%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-lockup" id="nav-brand">
+        <div class="brand-mark" aria-hidden="true">DC</div>
+        <div class="brand-text">
+          <span class="brand-name">Diocron</span>
+          <span class="brand-sub">by Solren Dynamics</span>
+        </div>
+      </a>
+      <nav class="header-nav" aria-label="Primary navigation">
+        <a href="#analyzer">Migration Analyzer</a>
+        <a href="#calculator">2027 TCO Calculator</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#pricing">Perpetual Pricing</a>
+        <a href="#early-access" class="header-cta">Join Early Access</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="hero-kicker">Windows Server Job &amp; File-Watcher Scheduler · VisualCron 2027 Alternative</p>
+          <h1>Escape $3,499–$7,029/yr VisualCron renewals without rewriting your jobs in YAML.</h1>
+          <p class="hero-lead">
+            <strong>Diocron</strong> is a native .NET 10 LTS Windows Server automation engine with an authenticated Web UI, per-step Active Directory Run-As impersonation, recursive SMB/SFTP file watchers, native MSSQL/ODBC, and perpetual air-gapped Ed25519 licensing starting at <strong>$249 one-time</strong>.
+          </p>
+          <div class="hero-actions">
+            <a href="#analyzer" class="btn btn-primary" id="hero-cta-analyze">Audit Your Exports Offline (Free)</a>
+            <a href="#calculator" class="btn btn-secondary-dark" id="hero-cta-calc">Calculate 2027 Savings</a>
+          </div>
+        </div>
+
+        <aside class="hero-guarantee-panel" aria-label="Zero-upload security guarantees">
+          <h2>Air-Gap &amp; Privacy Guarantee</h2>
+          <ul class="guarantee-list">
+            <li><span class="guarantee-check">[OK]</span><span><strong>100% Client-Side Parsing:</strong> Your <code>VC-Settings.zip</code>, Task Scheduler XMLs, and <code>.tsk</code> files never leave browser memory. Disconnect your NIC and it still runs.</span></li>
+            <li><span class="guarantee-check">[OK]</span><span><strong>Secret Files Ignored:</strong> Credential, connection, PGP, and SSH key XMLs inside VisualCron archives are automatically skipped.</span></li>
+            <li><span class="guarantee-check">[OK]</span><span><strong>Zero Phone-Home Engine:</strong> Diocron uses offline Ed25519 license keys—no cloud controller, no subscription kill switch.</span></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Phase 0 Flagship Utility: Offline Multi-Scheduler Migration Analyzer -->
+    <section class="section" id="analyzer">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Free Offline Diagnostic Utility</p>
+          <h2>Multi-Scheduler Migration Readiness Analyzer</h2>
+          <p>Drop a VisualCron export, Windows Task Scheduler XMLs, RoboTask <code>.tsk</code> files, or a Crontab below to get an instant job-by-job compatibility audit, migration hazard check, and downloadable Change-Control HTML report.</p>
+        </div>
+
+        <div class="panel analyzer-workspace">
+          <div class="dropzone-grid">
+            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Drop scheduler export files here">
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+              </div>
+              <p class="dropzone-title">Drop scheduler exports here — processed 100% locally in RAM</p>
+              <p class="dropzone-sub">Select one or multiple files at once. Supports UTF-16 Windows Task Scheduler exports and unencrypted VisualCron ZIP backups directly.</p>
+              <div class="dropzone-formats">
+                <span class="format-tag">VC-Settings.zip</span>
+                <span class="format-tag">jobs.xml</span>
+                <span class="format-tag">Task Scheduler .xml</span>
+                <span class="format-tag">RoboTask .tsk</span>
+                <span class="format-tag">crontab</span>
+              </div>
+              <div class="dropzone-controls">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-browse-files">Choose Local Files</button>
+                <input type="file" id="file-input" multiple accept=".zip,.xml,.tsk,.cron,.txt" hidden>
+              </div>
+            </div>
+
+            <div class="sample-box">
+              <div>
+                <h3>No export handy? Test with realistic samples</h3>
+                <p>Click any preset to inspect the full readiness breakdown, hazard detection, and HTML report output.</p>
+              </div>
+              <div class="sample-buttons">
+                <button type="button" class="btn sample-btn" data-sample="visualcron" id="btn-sample-vc">
+                  <span>VisualCron Production Server</span>
+                  <span class="sample-btn-meta">12 jobs · MFT/SQL/AD</span>
+                </button>
+                <button type="button" class="btn sample-btn" data-sample="windows_task_scheduler" id="btn-sample-wts">
+                  <span>Windows Task Scheduler XML</span>
+                  <span class="sample-btn-meta">UTF-16 · WinSCP/PS1</span>
+                </button>
+                <button type="button" class="btn sample-btn" data-sample="robotask" id="btn-sample-rt">
+                  <span>RoboTask Mixed Server/GUI</span>
+                  <span class="sample-btn-meta">.tsk · SFTP + Dialog</span>
+                </button>
+                <button type="button" class="btn sample-btn" data-sample="crontab" id="btn-sample-cron">
+                  <span>Linux Ops Crontab</span>
+                  <span class="sample-btn-meta">5 jobs · Cron/SFTP</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <details class="paste-drawer">
+            <summary>Or paste raw Crontab / XML / .tsk text directly</summary>
+            <div class="paste-drawer-body">
+              <textarea id="paste-input" class="paste-textarea" placeholder="Paste crontab lines, a Windows Task Scheduler XML, or VisualCron jobs.xml snippet here..."></textarea>
+              <div>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-parse-paste">Analyze Pasted Text</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="howto-bar">
+            <summary>How to export safely without credentials (30 seconds)</summary>
+            <div class="howto-grid">
+              <div class="howto-item">
+                <strong>VisualCron</strong>
+                <p>Open Client → <code>File → Import/Export → Export settings</code>. Check <strong>Jobs</strong> only (leave Credentials &amp; Connections unchecked), leave Password blank, and drop the resulting <code>VC-Settings.zip</code> or <code>jobs.xml</code>.</p>
+              </div>
+              <div class="howto-item">
+                <strong>Windows Task Scheduler</strong>
+                <p>Right-click any task in <code>taskschd.msc → Export...</code>, or bulk-export safely in one command with our read-only <a href="scripts/Export-SchedulerAudit.ps1" download>Export-SchedulerAudit.ps1</a> script (<a href="windows-task-scheduler-migration.html">full guide</a>).</p>
+              </div>
+              <div class="howto-item">
+                <strong>RoboTask</strong>
+                <p>Select one or more tasks → right-click → <strong>Export...</strong> to save <code>.tsk</code> files, then drop the batch here.</p>
+              </div>
+              <div class="howto-item">
+                <strong>Linux / Unix Crontab</strong>
+                <p>Run <code>crontab -l &gt; ops.cron</code> and drop the file or paste the output above.</p>
+              </div>
+            </div>
+          </details>
+
+          <div id="analyzer-notice" class="notice-banner" role="alert"></div>
+        </div>
+
+        <!-- Dynamic Analysis Results -->
+        <div id="results-shell" class="panel results-shell" aria-live="polite">
+          <div class="results-topbar">
+            <div>
+              <h3 class="results-source-title" id="results-source-title">Migration Readiness Report</h3>
+              <div class="results-source-meta" id="results-source-meta"></div>
+            </div>
+            <div class="results-export-actions">
+              <label class="redact-toggle" title="Strip job names, file paths, hostnames, and emails from downloaded reports">
+                <input type="checkbox" id="toggle-redact">
+                Redact paths &amp; names
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-export-html">Download HTML Audit Report</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-export-json">Export JSON</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Redacted Summary</button>
+            </div>
+          </div>
+
+          <div class="results-body">
+            <!-- KPI Strip -->
+            <div class="kpi-strip">
+              <div class="kpi-cell">
+                <div class="kpi-label">Migration Readiness</div>
+                <div class="kpi-value" id="kpi-score">--%</div>
+                <div class="kpi-sub">Weighted v1.0 score</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">Jobs Analyzed</div>
+                <div class="kpi-value" id="kpi-total">0</div>
+                <div class="kpi-sub" id="kpi-total-sub">0 total steps</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">Ready (v1.0 Native)</div>
+                <div class="kpi-value ready" id="kpi-ready">0</div>
+                <div class="kpi-sub">Direct 1:1 support</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">Wrapper / Config</div>
+                <div class="kpi-value partial" id="kpi-partial">0</div>
+                <div class="kpi-sub">PowerShell/CLI step</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">Manual Review</div>
+                <div class="kpi-value manual" id="kpi-manual">0</div>
+                <div class="kpi-sub">Out of headless scope</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">AD / Credential Refs</div>
+                <div class="kpi-value" id="kpi-creds">0</div>
+                <div class="kpi-sub">Per-step Run-As needed</div>
+              </div>
+            </div>
+
+            <!-- Readiness Distribution Bar -->
+            <div class="readiness-bar-wrap">
+              <div class="readiness-bar-header">
+                <strong>Portfolio Compatibility Breakdown</strong>
+                <span class="mono" style="font-size:12px;color:var(--ink-muted);" id="readiness-pct-label"></span>
+              </div>
+              <div class="readiness-bar" aria-hidden="true">
+                <div id="seg-ready" class="readiness-seg-ready" style="width:0%"></div>
+                <div id="seg-partial" class="readiness-seg-partial" style="width:0%"></div>
+                <div id="seg-manual" class="readiness-seg-manual" style="width:0%"></div>
+              </div>
+              <div class="readiness-legend">
+                <span class="legend-item"><span class="legend-swatch readiness-seg-ready"></span>Native in Diocron v1.0</span>
+                <span class="legend-item"><span class="legend-swatch readiness-seg-partial"></span>Scriptable Wrapper / Config</span>
+                <span class="legend-item"><span class="legend-swatch readiness-seg-manual"></span>Manual Review (Desktop RPA / SSRS / COM)</span>
+              </div>
+            </div>
+
+            <!-- Migration Hazards -->
+            <div id="hazard-list" class="hazard-list"></div>
+
+            <!-- Trigger & Task Type Frequency Breakdown -->
+            <div class="breakdown-grid">
+              <div class="subpanel">
+                <h3>Detected Trigger Types</h3>
+                <div id="trigger-freq-list" class="freq-list"></div>
+              </div>
+              <div class="subpanel">
+                <h3>Detected Task / Step Types</h3>
+                <div id="task-freq-list" class="freq-list"></div>
+              </div>
+            </div>
+
+            <!-- Job-by-Job Table -->
+            <div class="table-toolbar">
+              <div class="filter-tabs" role="tablist" aria-label="Filter jobs by readiness">
+                <button type="button" class="filter-tab is-active" data-filter="all">All</button>
+                <button type="button" class="filter-tab" data-filter="ready">Ready</button>
+                <button type="button" class="filter-tab" data-filter="partial">Wrapper</button>
+                <button type="button" class="filter-tab" data-filter="manual">Manual</button>
+              </div>
+              <input type="search" id="job-search" class="search-input" placeholder="Filter by job name, group, or task type..." aria-label="Filter jobs">
+            </div>
+
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Job &amp; Group</th>
+                    <th>Readiness</th>
+                    <th>Triggers</th>
+                    <th>Task Steps</th>
+                    <th>Migration &amp; Hazard Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="job-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VisualCron Jan 1, 2027 Renewal Savings Calculator -->
+    <section class="section section-bordered" id="calculator">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Jan 1, 2027 Renewal Impact</p>
+          <h2>VisualCron 2027 Renewal vs. Diocron Perpetual TCO Calculator</h2>
+          <p>Effective January 1, 2027, VisualCron list prices increase another 5.0%–6.5% across Essentials ($3,499/yr), Advanced ($5,269/yr), Pro ($7,029/yr), Legacy Pro Maintenance ($3,469/yr), and Site ($20,999/yr). Model your exact 3-year savings below.</p>
+        </div>
+
+        <div class="calc-grid">
+          <div class="panel calc-form">
+            <div class="field-group">
+              <label for="calc-edition">Current VisualCron Edition (Jan 2027 List Price)</label>
+              <select id="calc-edition" class="field-select">
+                <option value="essentials">Essentials — $3,499 / yr / server</option>
+                <option value="advanced">Advanced — $5,269 / yr / server</option>
+                <option value="pro" selected>Pro — $7,029 / yr / server</option>
+                <option value="legacy_maint">Legacy Pro Maintenance — $3,469 / yr / server</option>
+                <option value="site">Site License — $20,999 / yr (unlimited)</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="calc-servers">Production Windows Servers</label>
+              <input type="number" id="calc-servers" class="field-input" value="2" min="1" max="200">
+              <span class="field-hint">Diocron Single ($249) and Pro ($499) include matching free non-prod / DR servers.</span>
+            </div>
+
+            <div class="field-group">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;">
+                <input type="checkbox" id="calc-maint" checked>
+                Include optional Diocron annual update maintenance (40%/yr in Years 2–3)
+              </label>
+              <span class="field-hint">Uncheck to model pure perpetual ownership—Diocron never stops running if you skip renewal.</span>
+            </div>
+          </div>
+
+          <div class="panel calc-output">
+            <div class="calc-headline-savings">
+              <div>
+                <div class="kpi-label" style="margin-bottom:2px;">Estimated 3-Year Savings</div>
+                <div class="savings-number" id="calc-savings-headline">$0</div>
+              </div>
+              <div class="field-hint mono" id="calc-savings-pct"></div>
+            </div>
+
+            <table class="tco-table">
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th class="num">Year 1</th>
+                  <th class="num">Year 2</th>
+                  <th class="num">Year 3</th>
+                  <th class="num">3-Yr Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td id="tco-vc-label">VisualCron Pro</td>
+                  <td class="num" id="tco-vc-y1">$0</td>
+                  <td class="num" id="tco-vc-y2">$0</td>
+                  <td class="num" id="tco-vc-y3">$0</td>
+                  <td class="num" id="tco-vc-total">$0</td>
+                </tr>
+                <tr>
+                  <td id="tco-dio-label">Diocron Perpetual</td>
+                  <td class="num" id="tco-dio-y1">$0</td>
+                  <td class="num" id="tco-dio-y2">$0</td>
+                  <td class="num" id="tco-dio-y3">$0</td>
+                  <td class="num" id="tco-dio-total">$0</td>
+                </tr>
+                <tr class="highlight-row">
+                  <td>Net Budget Saved</td>
+                  <td class="num" id="tco-net-y1">$0</td>
+                  <td class="num">—</td>
+                  <td class="num">—</td>
+                  <td class="num" id="tco-net-total">$0</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <p class="calc-footnote">
+              VisualCron Year 1 reflects published Jan 1, 2027 list pricing; Years 2–3 model a conservative 5%/yr vendor price increase. Diocron perpetual keys never expire or phone home.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Honest Architecture Comparison -->
+    <section class="section section-bordered" id="architecture">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Why Diocron Exists</p>
+          <h2>Built specifically for Windows Server ops — not retrofitted from Linux YAML or desktop macros</h2>
+          <p>Modern developer orchestrators (Dagu, Windmill, Kestra) assume Linux containers, YAML pipelines, and single service accounts. Legacy Windows macro tools lack a Web UI and enterprise security. Diocron fills the gap directly.</p>
+        </div>
+
+        <div class="panel table-scroll">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="col-diocron">Diocron (v1.0)</th>
+                <th>VisualCron (2027)</th>
+                <th>Dagu / Windmill</th>
+                <th>RoboTask / Task Sched.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Windows Server Native MSI</strong></td>
+                <td class="col-diocron">Signed .NET 10 LTS Service</td>
+                <td>Yes (.NET)</td>
+                <td>Go / Linux-first (EE for Win)</td>
+                <td>Win32 / OS built-in</td>
+              </tr>
+              <tr>
+                <td><strong>No-Code Authenticated Web UI</strong></td>
+                <td class="col-diocron">Built-in HTTPS Web Console</td>
+                <td>Thick Win32 client (+ Web)</td>
+                <td>Web UI (YAML/Code-first)</td>
+                <td>No Web UI (RDP/MMC)</td>
+              </tr>
+              <tr>
+                <td><strong>Per-Step AD Run-As &amp; DPAPI Vault</strong></td>
+                <td class="col-diocron">Native per-step LogonUser + DPAPI</td>
+                <td>Native Credentials</td>
+                <td>LocalSystem / 1 worker per acct</td>
+                <td>Per-task only (Task Sched.)</td>
+              </tr>
+              <tr>
+                <td><strong>Recursive SMB &amp; SFTP File Watchers</strong></td>
+                <td class="col-diocron">Native UNC + SFTP/FTPS triggers</td>
+                <td>Native File + Remote File</td>
+                <td>Non-recursive / custom script</td>
+                <td>Local folder only / None</td>
+              </tr>
+              <tr>
+                <td><strong>Native MSSQL (Integrated Auth) &amp; ODBC</strong></td>
+                <td class="col-diocron">Built-in first-class step</td>
+                <td>Built-in SQL task</td>
+                <td>Postgres/SQLite or Enterprise</td>
+                <td>Basic / PowerShell wrapper</td>
+              </tr>
+              <tr>
+                <td><strong>Air-Gapped Perpetual License</strong></td>
+                <td class="col-diocron">Ed25519 offline key ($249–$1,999)</td>
+                <td>$3,499–$20,999/yr expiring sub</td>
+                <td>$600–$2,040+/yr sub for RBAC</td>
+                <td>$249/server (no free DR)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transparent Perpetual Pricing Preview -->
+    <section class="section section-bordered" id="pricing">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Perpetual Licensing · No Expiring Subscriptions</p>
+          <h2>Buy it once. Run it offline forever.</h2>
+          <p>Every tier includes the full feature set (Web UI, AD Run-As, recursive SMB/SFTP watchers, MSSQL/ODBC, PGP, audit logs, and RBAC). No enterprise-tier ransom for basic security features.</p>
+        </div>
+
+        <div class="pricing-grid">
+          <div class="panel tier-card">
+            <div>
+              <div class="tier-name">Single Server</div>
+              <div class="tier-price">$249 <span>one-time</span></div>
+              <p class="tier-scope">1 Production + 1 Non-Prod / DR Server</p>
+              <ul class="tier-features">
+                <li>Unlimited jobs, triggers &amp; file watchers</li>
+                <li>Per-step AD Run-As &amp; DPAPI secret vault</li>
+                <li>1 year of updates included (optional $99/yr renewal)</li>
+                <li>Offline Ed25519 key (zero phone-home)</li>
+              </ul>
+            </div>
+            <a href="#early-access" class="btn btn-outline btn-sm">Reserve Founding Price</a>
+          </div>
+
+          <div class="panel tier-card is-featured">
+            <div>
+              <div class="tier-name">Pro Pack · Most Popular</div>
+              <div class="tier-price">$499 <span>one-time</span></div>
+              <p class="tier-scope">3 Production + 3 Non-Prod / DR Servers</p>
+              <ul class="tier-features">
+                <li>Everything in Single Server</li>
+                <li>Direct VisualCron &amp; Task Scheduler XML import</li>
+                <li>1 year of updates included (optional $199/yr renewal)</li>
+                <li>Priority email support from the builder</li>
+              </ul>
+            </div>
+            <a href="#early-access" class="btn btn-primary btn-sm">Reserve Founding Price</a>
+          </div>
+
+          <div class="panel tier-card">
+            <div>
+              <div class="tier-name">Business Pack</div>
+              <div class="tier-price">$999 <span>one-time</span></div>
+              <p class="tier-scope">Up to 10 Windows Servers (Prod/DR)</p>
+              <ul class="tier-features">
+                <li>Everything in Pro Pack</li>
+                <li>Multi-server job export/promotion bundles</li>
+                <li>1 year of updates included (optional $399/yr renewal)</li>
+                <li>Invoice / PO friendly via Polar Merchant of Record</li>
+              </ul>
+            </div>
+            <a href="#early-access" class="btn btn-outline btn-sm">Reserve Founding Price</a>
+          </div>
+
+          <div class="panel tier-card">
+            <div>
+              <div class="tier-name">Site License</div>
+              <div class="tier-price">$1,999 <span>one-time</span></div>
+              <p class="tier-scope">Unlimited Servers · Single Legal Entity</p>
+              <ul class="tier-features">
+                <li>Unlimited Windows Server nodes &amp; environments</li>
+                <li>Air-gapped enterprise signing &amp; offline docs</li>
+                <li>1 year of updates included (optional $799/yr renewal)</li>
+                <li>Compare vs. VisualCron Site at $20,999/yr</li>
+              </ul>
+            </div>
+            <a href="#early-access" class="btn btn-outline btn-sm">Reserve Founding Price</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Early Access & Feature Demand Capture -->
+    <section class="section section-bordered" id="early-access">
+      <div class="container">
+        <div class="panel waitlist-panel">
+          <div>
+            <p class="section-kicker">Phase 0 Early Access</p>
+            <h2 style="margin:0 0 10px;font-size:22px;letter-spacing:-0.02em;">Help prioritize Diocron v1.0 importers &amp; lock founding pricing</h2>
+            <p style="margin:0 0 14px;color:var(--ink-secondary);font-size:14px;">
+              We are building the Diocron v1.0 Windows Server engine around the exact task types real sysadmins need to migrate off VisualCron, Task Scheduler, and RoboTask in Q1 2027.
+            </p>
+            <ul class="tier-features" style="margin-bottom:14px;">
+              <li>Early access to the signed .NET 10 Windows Server beta MSI</li>
+              <li>Your top missing VisualCron/RoboTask step types prioritized first</li>
+              <li>Founding discount locked before public v1.0 launch</li>
+            </ul>
+            <p class="field-hint">
+              Direct engineering contact: <a href="mailto:SolrenDynamics@gmail.com">SolrenDynamics@gmail.com</a>
+            </p>
+          </div>
+
+          <form id="waitlist-form" class="waitlist-form">
+            <div class="field-group full-span">
+              <label for="wl-email">Work Email</label>
+              <input type="email" id="wl-email" class="field-input" required placeholder="ops@company.com">
+            </div>
+
+            <div class="field-group">
+              <label for="wl-current-scheduler">Current Scheduler</label>
+              <select id="wl-current-scheduler" class="field-select">
+                <option value="VisualCron">VisualCron</option>
+                <option value="Windows Task Scheduler">Windows Task Scheduler</option>
+                <option value="RoboTask">RoboTask</option>
+                <option value="Crontab">Linux Crontab</option>
+                <option value="Other">Other / Multiple</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label for="wl-servers">Windows Server Count</label>
+              <select id="wl-servers" class="field-select">
+                <option value="1">1 server</option>
+                <option value="2-3" selected>2–3 servers</option>
+                <option value="4-10">4–10 servers</option>
+                <option value="11+">11+ servers / MSP</option>
+              </select>
+            </div>
+
+            <div class="field-group full-span">
+              <label for="wl-must-have">Must-have tasks or triggers to migrate cleanly</label>
+              <input type="text" id="wl-must-have" class="field-input" placeholder="e.g. SFTP polling, PGP decrypt, MSSQL stored procs, AD Run-As...">
+            </div>
+
+            <div class="field-group full-span">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500;">
+                <input type="checkbox" id="wl-include-telemetry" checked>
+                Attach redacted task-type counts from the analyzer (zero job names, paths, or credentials)
+              </label>
+              <div id="telemetry-preview" class="telemetry-preview">Run the analyzer above (or load a sample) to populate redacted task counts here.</div>
+              <input type="hidden" id="wl-telemetry" value="">
+            </div>
+
+            <div class="full-span">
+              <button type="submit" class="btn btn-primary" id="btn-submit-waitlist" style="width:100%;">Request Early Access &amp; Lock Founding Pricing</button>
+            </div>
+
+            <div id="waitlist-status" class="form-status full-span" role="status"></div>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:#ffffff;">Diocron</strong> · Built by <strong>Solren Dynamics</strong> · Offline-first Windows Server automation.
+      </div>
+      <div class="footer-links">
+        <a href="visualcron-alternative.html">VisualCron 2027 Guide</a>
+        <a href="diocron-vs-dagu.html">Diocron vs Dagu</a>
+        <a href="windows-task-scheduler-migration.html">Task Scheduler Migration</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://solrendynamics.github.io/SweepDrive/" target="_blank" rel="noopener">SweepDrive</a>
+        <a href="mailto:SolrenDynamics@gmail.com">SolrenDynamics@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/zip-reader.js"></script>
+  <script src="js/parsers.js"></script>
+  <script src="js/report-export.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diocron vs Dagu on Windows Server — Honest Technical Comparison</title>
+  <meta name="description" content="Side-by-side Windows Server comparison of Diocron vs Dagu (dagu.sh): per-step AD Run-As impersonation, recursive SMB &amp; SFTP watchers, MSSQL/ODBC, Web UI vs YAML, and perpetual air-gapped licensing.">
+  <meta property="og:title" content="Diocron vs Dagu on Windows Server — Technical Comparison">
+  <meta property="og:description" content="When Dagu is the better fit (Linux/dev YAML DAGs) vs. where Diocron wins on Windows Server ops (AD Run-As, MSSQL, recursive SMB/SFTP watchers, perpetual RBAC).">
+  <meta property="og:type" content="article">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23144a8a'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff' text-anchor='middle'%3EDC%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">DC</div>
+        <div class="brand-text">
+          <span class="brand-name">Diocron</span>
+          <span class="brand-sub">by Solren Dynamics</span>
+        </div>
+      </a>
+      <nav class="header-nav">
+        <a href="index.html#analyzer">Offline Analyzer</a>
+        <a href="visualcron-alternative.html">VisualCron 2027 Guide</a>
+        <a href="windows-task-scheduler-migration.html">Task Scheduler Guide</a>
+        <a href="index.html#early-access" class="header-cta">Join Early Access</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <p class="hero-kicker">Windows Server Architecture Comparison</p>
+        <h1>Diocron vs. Dagu on Windows Server</h1>
+        <p class="hero-lead">
+          <strong>Dagu</strong> (<code>dagu.sh</code>) is an impressive lightweight Go DAG orchestrator—especially for Linux developers who love writing YAML pipelines. But Windows Server infrastructure ops has completely different requirements: Active Directory Run-As isolation, native MSSQL, recursive UNC/SFTP file drops, and perpetual offline RBAC. Here is the honest architectural breakdown.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container" style="max-width:980px;">
+        <div class="panel table-scroll" style="margin-bottom:28px;">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th>Windows Server Requirement</th>
+                <th class="col-diocron">Diocron (.NET 10 LTS)</th>
+                <th>Dagu (Go / YAML)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Per-Step AD Run-As &amp; Secret Isolation</strong></td>
+                <td class="col-diocron">Native Win32 <code>LogonUser</code> per-step AD impersonation + DPAPI-encrypted secret vault; operators cannot read raw secrets.</td>
+                <td>Windows service runs as <code>LocalSystem</code>; no per-step AD Run-As; local DAG authors can read stored connection secrets.</td>
+              </tr>
+              <tr>
+                <td><strong>Watched Folders (SMB / UNC / SFTP)</strong></td>
+                <td class="col-diocron">Native recursive UNC/SMB <code>FileSystemWatcher</code> with settle-delay debounce + native stateful SFTP/FTPS polling triggers.</td>
+                <td>Polling-only local Watched Folders (does not watch subfolders); no SFTP polling trigger.</td>
+              </tr>
+              <tr>
+                <td><strong>Database Steps (MSSQL / ODBC)</strong></td>
+                <td class="col-diocron">First-class native Microsoft SQL Server (Integrated Windows Auth &amp; SQL Auth) + ODBC driver step.</td>
+                <td>Native steps target PostgreSQL, SQLite, DuckDB, and ClickHouse; no built-in MSSQL/ODBC step.</td>
+              </tr>
+              <tr>
+                <td><strong>Windows Native Triggers &amp; Email</strong></td>
+                <td class="col-diocron">Windows Event Log, Windows Service state triggers, FTPS, and SMTP (STARTTLS + port 465 implicit TLS).</td>
+                <td>No Windows Event/Service triggers, no WinRM, no FTPS, SMTP lacks port 465 implicit TLS.</td>
+              </tr>
+              <tr>
+                <td><strong>Authoring Experience</strong></td>
+                <td class="col-diocron">100% No-Code Web Console for sysadmins (with clean JSON/YAML export for version control).</td>
+                <td>YAML-first developer workflow; great for GitOps engineers, high friction for point-and-click IT ops.</td>
+              </tr>
+              <tr>
+                <td><strong>RBAC, Audit Logs &amp; Offline License</strong></td>
+                <td class="col-diocron">Included on every tier for a one-time perpetual fee ($249–$1,999); offline Ed25519 key never expires.</td>
+                <td>Free GPLv3 core, but RBAC, Audit Logging, and Offline Licensing require a recurring Team ($50/mo) or Pro ($150/mo) subscription.</td>
+              </tr>
+              <tr>
+                <td><strong>Legacy Migration Tooling</strong></td>
+                <td class="col-diocron">Free offline Multi-Scheduler Analyzer + direct VisualCron &amp; Windows Task Scheduler XML importer.</td>
+                <td>No VisualCron, Windows Task Scheduler, or RoboTask importer.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="breakdown-grid">
+          <div class="panel" style="padding:22px;">
+            <h2 style="margin:0 0 10px;font-size:18px;">When to choose Dagu instead</h2>
+            <p style="margin:0;color:var(--ink-secondary);font-size:14px;line-height:1.6;">
+              If your team runs primarily on Linux/Docker, prefers authoring DAGs in YAML checked into Git, uses PostgreSQL/ClickHouse/DuckDB, and wants a free GPLv3 single binary without needing Windows AD impersonation—<strong>Dagu is genuinely great</strong> and you should consider it.
+            </p>
+          </div>
+          <div class="panel" style="padding:22px;">
+            <h2 style="margin:0 0 10px;font-size:18px;">When to choose Diocron</h2>
+            <p style="margin:0;color:var(--ink-secondary);font-size:14px;line-height:1.6;">
+              If you run mission-critical Windows Server MFT pipelines, need per-step Active Directory service accounts, watch nested SMB/UNC or partner SFTP drop folders, execute MSSQL stored procedures, or need air-gapped RBAC without an expiring monthly subscription—<strong>Diocron is built specifically for your servers</strong>.
+            </p>
+          </div>
+        </div>
+
+        <div style="text-align:center;margin-top:10px;">
+          <a href="index.html#analyzer" class="btn btn-primary">Test Your Current Jobs in the Offline Analyzer</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong style="color:#ffffff;">Diocron</strong> · Built by <strong>Solren Dynamics</strong></div>
+      <div class="footer-links">
+        <a href="index.html">Analyzer Home</a>
+        <a href="visualcron-alternative.html">VisualCron 2027 Guide</a>
+        <a href="windows-task-scheduler-migration.html">Task Scheduler Migration</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
