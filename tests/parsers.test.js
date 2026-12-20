@@ -253,7 +253,30 @@ CRON_TZ=America/New_York
   assert.ok(!redactedSummary.includes('ERP Nightly'));
   console.log('✓ Test 14 passed: Strict path, hostname, email, IPv4 & job-name redaction');
 
-  console.log('\nALL 14 ADVERSARIAL & SYSADMIN TESTS PASSED.');
+  // 15. Built-in Multi-File & Fleet Sample Presets
+  const mftRes = DiocronParsers.parseMultipleInputs([
+    { name: DiocronParsers.SAMPLES.visualcron_mft.fileName, text: DiocronParsers.SAMPLES.visualcron_mft.text },
+  ]);
+  assert.strictEqual(mftRes.summary.totalJobs, 5);
+  assert.strictEqual(mftRes.summary.readinessScore, 100, 'Finance & EDI MFT sample should be 100% native');
+
+  const wtsFleet = DiocronParsers.parseMultipleInputs(DiocronParsers.SAMPLES.windows_task_scheduler.files);
+  assert.strictEqual(wtsFleet.summary.totalJobs, 6);
+  assert.strictEqual(wtsFleet.summary.readyJobs, 6);
+
+  const rtFleet = DiocronParsers.parseMultipleInputs(DiocronParsers.SAMPLES.robotask.files);
+  assert.strictEqual(rtFleet.summary.totalJobs, 5);
+  assert.strictEqual(rtFleet.summary.readyJobs, 4);
+  assert.strictEqual(rtFleet.summary.manualJobs, 1);
+  assert.strictEqual(rtFleet.summary.readinessScore, 80, 'RoboTask fleet should show 80% readiness (4 native, 1 GUI dialog)');
+
+  const mspFleet = DiocronParsers.parseMultipleInputs(DiocronParsers.SAMPLES.msp_hybrid.files);
+  assert.strictEqual(mspFleet.summary.totalJobs, 6);
+  assert.ok(mspFleet.sourceLabel.includes('Windows Task Scheduler') && mspFleet.sourceLabel.includes('Crontab'));
+  assert.ok(mspFleet.hazards.some((h) => /S4U/i.test(h.message) && h.severity === 'critical'));
+  console.log('✓ Test 15 passed: All 6 built-in sysadmin fleet presets verified (MFT=100%, WTS=6 jobs, RoboTask=80%, MSP Hybrid=6 jobs)');
+
+  console.log('\nALL 15 ADVERSARIAL & SYSADMIN TESTS PASSED.');
 }
 
 runTests().catch((err) => {

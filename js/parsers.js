@@ -1141,6 +1141,52 @@
 </ArrayOfJobClass>`,
     },
 
+    visualcron_mft: {
+      fileName: 'sample-finance-mft-jobs.xml',
+      text: `<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfJobClass>
+  <JobClass><Name>Bank ACH Inbound SFTP &amp; PGP Load</Name><Group>Treasury MFT</Group><Stats><Active>true</Active></Stats><CredentialId>b1111111-1111-1111-1111-111111111111</CredentialId>
+    <Triggers><TriggerClass><TriggerType>RemoteFile</TriggerType><Description>Watch /outbound/*.pgp on Clearing Bank SFTP</Description></TriggerClass></Triggers>
+    <Tasks>
+      <TaskClass><Name>Pull Encrypted ACH Batch</Name><TaskType>SFTP</TaskType><FTP><ConnectionId>mft01</ConnectionId></FTP></TaskClass>
+      <TaskClass><Name>Decrypt OpenPGP Payload</Name><TaskType>PGP</TaskType></TaskClass>
+      <TaskClass><Name>Load ACH Staging Stored Proc</Name><TaskType>SQL</TaskType><SQL><ConnectionId>sql_fin01</ConnectionId></SQL></TaskClass>
+      <TaskClass><Name>Send Treasury Confirmation</Name><TaskType>Email</TaskType></TaskClass>
+    </Tasks>
+  </JobClass>
+  <JobClass><Name>Outbound Payroll PGP &amp; FTPS Dispatch</Name><Group>Treasury MFT</Group><Stats><Active>true</Active></Stats><CredentialId>b1111111-1111-1111-1111-111111111111</CredentialId>
+    <Triggers><TriggerClass><TriggerType>File</TriggerType><Description>Watch \\\\fs01\\payroll\\ready\\*.nacha</Description></TriggerClass></Triggers>
+    <Tasks>
+      <TaskClass><Name>Encrypt NACHA File (PGP)</Name><TaskType>PGP</TaskType></TaskClass>
+      <TaskClass><Name>Upload via Implicit FTPS</Name><TaskType>FTPS</TaskType><FTP><ConnectionId>mft02</ConnectionId></FTP></TaskClass>
+      <TaskClass><Name>Archive Sent Batch to UNC</Name><TaskType>FileCopy</TaskType></TaskClass>
+    </Tasks>
+  </JobClass>
+  <JobClass><Name>EDI 837/835 Claims Folder Watcher</Name><Group>Healthcare EDI</Group><Stats><Active>true</Active></Stats><CredentialId>b2222222-2222-2222-2222-222222222222</CredentialId>
+    <Triggers><TriggerClass><TriggerType>File</TriggerType><Description>Recursive SMB watch \\\\fs01\\edi\\claims\\*.x12</Description></TriggerClass></Triggers>
+    <Tasks>
+      <TaskClass><Name>Run Claims Validator Script</Name><TaskType>PowerShell</TaskType></TaskClass>
+      <TaskClass><Name>Compress Audited Claim Bundle</Name><TaskType>Archive</TaskType></TaskClass>
+      <TaskClass><Name>Post Clearinghouse Webhook</Name><TaskType>HTTP</TaskType></TaskClass>
+    </Tasks>
+  </JobClass>
+  <JobClass><Name>90-Day Partner Drop Retention Purge</Name><Group>Compliance</Group><Stats><Active>true</Active></Stats>
+    <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Sunday 03:00 AM</Description></TriggerClass></Triggers>
+    <Tasks>
+      <TaskClass><Name>Purge Expired UNC Drop Files</Name><TaskType>FileDelete</TaskType></TaskClass>
+      <TaskClass><Name>Log Purge Metrics to SQL</Name><TaskType>SQL</TaskType><SQL><ConnectionId>sql_fin01</ConnectionId></SQL></TaskClass>
+    </Tasks>
+  </JobClass>
+  <JobClass><Name>Nightly MFT SLA Reconciliation Digest</Name><Group>Treasury MFT</Group><Stats><Active>true</Active></Stats>
+    <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Weekdays 07:00 AM</Description></TriggerClass></Triggers>
+    <Tasks>
+      <TaskClass><Name>Query Daily Transfer Counts</Name><TaskType>SQL</TaskType><SQL><ConnectionId>sql_fin01</ConnectionId></SQL></TaskClass>
+      <TaskClass><Name>Email Ops SLA Summary</Name><TaskType>Email</TaskType></TaskClass>
+    </Tasks>
+  </JobClass>
+</ArrayOfJobClass>`,
+    },
+
     windows_task_scheduler: {
       fileName: 'Nightly_ERP_Sync.xml',
       text: `<?xml version="1.0" encoding="UTF-16"?>
@@ -1178,6 +1224,101 @@
     </Exec>
   </Actions>
 </Task>`,
+      files: [
+        {
+          name: 'Nightly_SQL_Index_Maintenance.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Database\\Nightly_SQL_Index_Maintenance</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T01:30:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>CORP\\svc_sql_ops</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT2H</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>sqlcmd.exe</Command><Arguments>-S SQL-PROD-01 -E -Q "EXEC dbo.IndexOptimize"</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'AD_Stale_Account_Cleanup.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Identity\\AD_Stale_Account_Cleanup</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T06:00:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>CORP\\svc_ad_ops</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT30M</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -File C:\\Ops\\Scripts\\Disable-InactiveUsers.ps1 -Days 90</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'IIS_Log_Retention_Purge.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Infrastructure\\IIS_Log_Retention_Purge</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T03:15:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>NT AUTHORITY\\SYSTEM</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT1H</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>pwsh.exe</Command><Arguments>-File C:\\Ops\\Purge-IISLogs.ps1 -KeepDays 30</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Partner_WinSCP_SFTP_Upload.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Finance\\Partner_WinSCP_SFTP_Upload</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T04:00:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>CORP\\svc_mft</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT45M</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>C:\\Program Files (x86)\\WinSCP\\WinSCP.com</Command><Arguments>/script=C:\\MFT\\push_invoices.txt</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Service_Health_Boot_Check.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Infrastructure\\Service_Health_Boot_Check</URI></RegistrationInfo>
+  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>NT AUTHORITY\\SYSTEM</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT15M</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-File C:\\Ops\\Verify-CoreServices.ps1</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Nightly_ERP_Sync.xml',
+          text: `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <URI>\\Finance\\Nightly_ERP_Sync</URI>
+    <Description>Exports GL journal and uploads via WinSCP</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-01-01T02:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>CORP\\svc_erp_batch</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>-File M:\\Scripts\\Sync-ERP.ps1</Arguments>
+    </Exec>
+    <Exec>
+      <Command>C:\\Program Files (x86)\\WinSCP\\WinSCP.com</Command>
+      <Arguments>/script=C:\\Scripts\\upload.txt</Arguments>
+    </Exec>
+  </Actions>
+</Task>`,
+        },
+      ],
     },
 
     robotask: {
@@ -1224,6 +1365,183 @@ ActionID=STRING|"A_DIALOG_MESSAGE"
 Enabled=INTEGER|-1
 Name=STRING|"Popup Completion Alert"
 `,
+      files: [
+        {
+          name: 'Bank_SFTP_Statement_Pull.tsk',
+          text: `[Root]
+Name=STRING|"Bank SFTP Statement Pull"
+Enabled=INTEGER|-1
+Folder=STRING|"Finance MFT"
+[Events\\Event1]
+EventID=STRING|"E_GENERAL_SHEDULER"
+Enabled=INTEGER|-1
+[Actions\\Action1]
+ActionID=STRING|"A_SFTP_DOWNLOAD"
+Enabled=INTEGER|-1
+Name=STRING|"Download Bank BAI2 Files"
+[Actions\\Action2]
+ActionID=STRING|"A_ZIP_UNPACK"
+Enabled=INTEGER|-1
+Name=STRING|"Unzip Statement Archive"
+[Actions\\Action3]
+ActionID=STRING|"A_EXECSQL"
+Enabled=INTEGER|-1
+Name=STRING|"Import Statements to MSSQL"
+`,
+        },
+        {
+          name: 'ERP_Order_Folder_Watcher.tsk',
+          text: `[Root]
+Name=STRING|"ERP Order Folder Watcher"
+Enabled=INTEGER|-1
+Folder=STRING|"Supply Chain"
+[Events\\Event1]
+EventID=STRING|"E_FILE_MONITOR"
+Enabled=INTEGER|-1
+[Actions\\Action1]
+ActionID=STRING|"A_FILE_COPY"
+Enabled=INTEGER|-1
+Name=STRING|"Stage Incoming CSVs"
+[Actions\\Action2]
+ActionID=STRING|"A_MISC_RUN"
+Enabled=INTEGER|-1
+Name=STRING|"Run ERP Import CLI"
+`,
+        },
+        {
+          name: 'Nightly_Archive_Retention.tsk',
+          text: `[Root]
+Name=STRING|"Nightly Log Archive & Cleanup"
+Enabled=INTEGER|-1
+Folder=STRING|"Operations"
+[Events\\Event1]
+EventID=STRING|"E_GENERAL_SHEDULER"
+Enabled=INTEGER|-1
+[Actions\\Action1]
+ActionID=STRING|"A_ZIP_PACK"
+Enabled=INTEGER|-1
+Name=STRING|"Archive Processed Logs"
+[Actions\\Action2]
+ActionID=STRING|"A_FILE_DELETE"
+Enabled=INTEGER|-1
+Name=STRING|"Purge Files Older Than 30d"
+[Actions\\Action3]
+ActionID=STRING|"A_INET_SENDMAIL"
+Enabled=INTEGER|-1
+Name=STRING|"Email Ops Completion Report"
+`,
+        },
+        {
+          name: 'API_Inventory_Sync.tsk',
+          text: `[Root]
+Name=STRING|"Warehouse REST Inventory Sync"
+Enabled=INTEGER|-1
+Folder=STRING|"Supply Chain"
+[Events\\Event1]
+EventID=STRING|"E_GENERAL_SHEDULER"
+Enabled=INTEGER|-1
+[Actions\\Action1]
+ActionID=STRING|"A_HTTP_REQUEST"
+Enabled=INTEGER|-1
+Name=STRING|"Fetch WMS Stock JSON"
+[Actions\\Action2]
+ActionID=STRING|"A_EXECSQL"
+Enabled=INTEGER|-1
+Name=STRING|"Upsert Inventory Counts"
+`,
+        },
+        {
+          name: 'Partner_MFT_and_Invoice_Monitor.tsk',
+          text: `;*****************************
+;* RoboTask Task file
+;*****************************
+[Root]
+Name=STRING|"Partner MFT Watch & GUI Alert"
+Enabled=INTEGER|-1
+Folder=STRING|"Operations"
+[Events\\Event1]
+EventID=STRING|"E_FILE_MONITOR"
+Enabled=INTEGER|-1
+[Actions\\Action1]
+ActionID=STRING|"A_SFTP_DOWNLOAD"
+Enabled=INTEGER|-1
+Name=STRING|"Pull Partner Manifests"
+[Actions\\Action2]
+ActionID=STRING|"A_ZIP_UNPACK"
+Enabled=INTEGER|-1
+Name=STRING|"Extract Daily Zip"
+[Actions\\Action3]
+ActionID=STRING|"A_EXECSQL"
+Enabled=INTEGER|-1
+Name=STRING|"Load Staging Table"
+[Actions\\Action4]
+ActionID=STRING|"A_DIALOG_MESSAGE"
+Enabled=INTEGER|-1
+Name=STRING|"Popup Completion Alert"
+`,
+        },
+      ],
+    },
+
+    msp_hybrid: {
+      fileName: 'msp-hybrid-ops.crontab',
+      text: `MAILTO=noc@msp-ops.example.com
+0 2 * * * root /usr/local/bin/offsite-sftp-sync.sh
+*/10 * * * * svc_mon curl -fsS https://status.msp-ops.local/heartbeat`,
+      files: [
+        {
+          name: 'Client_Backup_Verification.xml',
+          text: `<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\MSP\\Client_Backup_Verification</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T05:00:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal><UserId>CORP\\svc_backup</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT1H</ExecutionTimeLimit></Settings>
+  <Actions><Exec><Command>powershell.exe</Command><Arguments>-File C:\\MSP\\Test-NightlyBackups.ps1</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Security_4740_Lockout_Alert.xml',
+          text: `<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\Security\\Event_4740_Lockout_Alert</URI></RegistrationInfo>
+  <Triggers><EventTrigger><Enabled>true</Enabled></EventTrigger></Triggers>
+  <Principals><Principal><UserId>NT AUTHORITY\\SYSTEM</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT10M</ExecutionTimeLimit></Settings>
+  <Actions><Exec><Command>powershell.exe</Command><Arguments>-File C:\\MSP\\Send-LockoutWebhook.ps1</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Robocopy_GL_To_UNC.xml',
+          text: `<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\ClientFinance\\Robocopy_GL_To_UNC</URI></RegistrationInfo>
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T01:00:00</StartBoundary><Enabled>true</Enabled></CalendarTrigger></Triggers>
+  <Principals><Principal><UserId>CORP\\svc_robocopy</UserId><LogonType>S4U</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT2H</ExecutionTimeLimit></Settings>
+  <Actions><Exec><Command>robocopy.exe</Command><Arguments>D:\\Exports \\\\nas-client01\\accounting\\gl /MIR</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'Monthly_Patch_Reboot_Check.xml',
+          text: `<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\\MSP\\Monthly_Patch_Reboot_Check</URI></RegistrationInfo>
+  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger></Triggers>
+  <Principals><Principal><UserId>NT AUTHORITY\\SYSTEM</UserId><LogonType>Password</LogonType></Principal></Principals>
+  <Settings><Enabled>true</Enabled><ExecutionTimeLimit>PT15M</ExecutionTimeLimit></Settings>
+  <Actions><Exec><Command>pwsh.exe</Command><Arguments>-File C:\\MSP\\Confirm-ServicesUp.ps1</Arguments></Exec></Actions>
+</Task>`,
+        },
+        {
+          name: 'linux-appliance.crontab',
+          text: `# MSP Offsite Appliance Crontab
+CRON_TZ=America/New_York
+MAILTO=noc@msp-ops.example.com
+0 2 * * * root sftp -b /opt/msp/offsite_sync.batch backup@vault.msp.local
+*/10 * * * * svc_mon curl -fsS https://status.msp-ops.local/api/heartbeat`,
+        },
+      ],
     },
 
     crontab: {

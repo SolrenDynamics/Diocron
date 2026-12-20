@@ -603,7 +603,10 @@
         const key = btn.dataset.sample;
         const sample = window.DiocronParsers.SAMPLES[key];
         if (!sample) return;
-        runAnalysis([{ name: sample.fileName, text: sample.text }], []);
+        const inputs = Array.isArray(sample.files) && sample.files.length > 0
+          ? sample.files
+          : [{ name: sample.fileName, text: sample.text }];
+        runAnalysis(inputs, []);
       });
     });
 
