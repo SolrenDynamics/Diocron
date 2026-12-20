@@ -670,6 +670,21 @@
     $('calc-maint').addEventListener('change', updateCalculator);
     updateCalculator();
 
+    // Hero Control Plane preview tabs
+    document.querySelectorAll('.console-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const targetId = tab.dataset.pane;
+        document.querySelectorAll('.console-tab').forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle('is-active', active);
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        document.querySelectorAll('.console-pane').forEach((pane) => {
+          pane.classList.toggle('is-active', pane.id === targetId);
+        });
+      });
+    });
+
     // Waitlist listener
     $('waitlist-form').addEventListener('submit', handleWaitlistSubmit);
   }
