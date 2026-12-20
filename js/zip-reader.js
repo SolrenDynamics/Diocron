@@ -1,7 +1,12 @@
 /**
  * Diocron Offline ZIP Reader & Encoding Decoder
  * Zero external dependencies — works completely air-gapped in modern browsers and Node.js.
- * Supports ZIP Store (method 0) and Deflate (method 8 via Web DecompressionStream).
+ * Supports:
+ *  - ZIP Store (method 0) and Deflate (method 8 via Web DecompressionStream)
+ *  - Data-descriptor ZIPs (reads authoritative sizes from Central Directory)
+ *  - Encrypted ZIP detection with actionable VisualCron guidance
+ *  - ZIP64 guard with clear error messaging
+ *  - UTF-16 LE/BE BOM, BOM-less UTF-16 LE XML, UTF-8 BOM, and Windows-1252 fallback
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -13,11 +18,14 @@
   'use strict';
 
   /**
-   * Auto-detects UTF-16 LE/BE BOM (common in Windows Task Scheduler XML exports)
-   * or UTF-8 BOM and decodes an ArrayBuffer / Uint8Array to string.
+   * Auto-detects UTF-16 LE/BE BOM (common in Windows Task Scheduler XML exports),
+   * BOM-less UTF-16 LE, UTF-8 BOM, valid UTF-8, and falls back to Windows-1252
+   * for legacy ANSI RoboTask .tsk files.
    */
   function decodeTextBuffer(input) {
     const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    if (bytes.length === 0) return '';
+
     if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
       return new TextDecoder('utf-16le').decode(bytes.subarray(2));
     }
@@ -27,11 +35,28 @@
     if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
       return new TextDecoder('utf-8').decode(bytes.subarray(3));
     }
-    // Heuristic for BOM-less UTF-16 LE XML ("<\0?\0x\0m\0l\0")
-    if (bytes.length >= 4 && bytes[0] === 0x3c && bytes[1] === 0x00 && bytes[3] === 0x00) {
-      return new TextDecoder('utf-16le').decode(bytes);
+    // Heuristic for BOM-less UTF-16 LE text/XML (high ratio of NULs in odd indices)
+    if (bytes.length >= 8) {
+      let oddNulls = 0;
+      const sampleLen = Math.min(64, bytes.length - (bytes.length % 2));
+      for (let i = 1; i < sampleLen; i += 2) {
+        if (bytes[i] === 0x00) oddNulls++;
+      }
+      if (oddNulls / (sampleLen / 2) > 0.75) {
+        return new TextDecoder('utf-16le').decode(bytes);
+      }
     }
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+
+    // Strict UTF-8 first; if invalid bytes exist (e.g. legacy ANSI RoboTask .tsk), decode Windows-1252
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (_) {
+      try {
+        return new TextDecoder('windows-1252').decode(bytes);
+      } catch (__) {
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      }
+    }
   }
 
   async function inflateRaw(compressedBytes) {
@@ -62,11 +87,10 @@
       const zlib = require('zlib');
       return new Uint8Array(zlib.inflateRawSync(Buffer.from(compressedBytes)));
     }
-    throw new Error('Browser does not support DecompressionStream("deflate-raw"). Unzip the archive locally and drop jobs.xml directly.');
+    throw new Error('Browser does not support DecompressionStream("deflate-raw"). Unzip the archive locally and drop the XML/.tsk files directly.');
   }
 
   function findEndOfCentralDirectory(bytes) {
-    // EOCD signature: 0x06054b50 (PK\x05\x06)
     const minOffset = Math.max(0, bytes.length - 65557);
     for (let i = bytes.length - 22; i >= minOffset; i--) {
       if (
@@ -94,11 +118,14 @@
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const eocdOffset = findEndOfCentralDirectory(bytes);
     if (eocdOffset === -1) {
-      throw new Error('ZIP End-of-Central-Directory record not found (archive may be truncated).');
+      throw new Error('ZIP End-of-Central-Directory record not found (archive may be truncated or corrupted).');
     }
 
     const totalEntries = view.getUint16(eocdOffset + 10, true);
     const cdOffset = view.getUint32(eocdOffset + 16, true);
+    if (totalEntries === 0xffff || cdOffset === 0xffffffff) {
+      throw new Error('This archive uses ZIP64 (>4 GB or >65,535 entries). Please unzip locally and drop jobs.xml directly.');
+    }
 
     const files = [];
     let ptr = cdOffset;
@@ -117,8 +144,12 @@
       const commentLen = view.getUint16(ptr + 32, true);
       const localHeaderOffset = view.getUint32(ptr + 42, true);
 
+      if (compSize === 0xffffffff || localHeaderOffset === 0xffffffff) {
+        throw new Error('Archive entry uses ZIP64 offsets. Please unzip locally and drop the XML files directly.');
+      }
+
       const nameBytes = bytes.subarray(ptr + 46, ptr + 46 + nameLen);
-      const name = new TextDecoder('utf-8').decode(nameBytes);
+      const name = new TextDecoder('utf-8', { fatal: false }).decode(nameBytes).replace(/\\/g, '/');
       ptr += 46 + nameLen + extraLen + commentLen;
 
       if (name.endsWith('/')) continue; // skip directories
@@ -130,7 +161,6 @@
         continue;
       }
 
-      // Read local file header to find exact data offset
       if (localHeaderOffset + 30 > bytes.length) continue;
       const localSig = view.getUint32(localHeaderOffset, true);
       if (localSig !== 0x04034b50) continue;
@@ -138,6 +168,10 @@
       const localNameLen = view.getUint16(localHeaderOffset + 26, true);
       const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
       const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+      if (dataStart + compSize > bytes.length) {
+        throw new Error(`ZIP entry "${name}" extends beyond archive size (file may be truncated).`);
+      }
+
       const compressed = bytes.subarray(dataStart, dataStart + compSize);
 
       let outBytes;

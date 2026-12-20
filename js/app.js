@@ -46,42 +46,106 @@
   }
 
   /* ========================================================================
-     1. File & ZIP Ingestion (100% Client-Side)
+     1. File, Folder & ZIP Ingestion (100% Client-Side)
      ======================================================================== */
+  function isSecretFilename(filePath) {
+    const base = (filePath || '').split(/[\\/]/).pop().toLowerCase();
+    return (
+      base.includes('credential') ||
+      base.includes('connection') ||
+      base.includes('certificate') ||
+      base.includes('pgp') ||
+      base.includes('ssh') ||
+      base.includes('license')
+    );
+  }
+
+  function isSupportedFilename(filePath) {
+    const lower = (filePath || '').toLowerCase();
+    return (
+      lower.endsWith('.zip') ||
+      lower.endsWith('.xml') ||
+      lower.endsWith('.tsk') ||
+      lower.endsWith('.cron') ||
+      lower.endsWith('.txt') ||
+      lower.split(/[\\/]/).pop() === 'crontab'
+    );
+  }
+
+  function readDirectoryEntries(dirReader) {
+    return new Promise((resolve, reject) => {
+      const all = [];
+      const readBatch = () => {
+        dirReader.readEntries((batch) => {
+          if (!batch || batch.length === 0) resolve(all);
+          else {
+            all.push(...batch);
+            readBatch();
+          }
+        }, reject);
+      };
+      readBatch();
+    });
+  }
+
+  async function collectDroppedFiles(dataTransfer) {
+    if (!dataTransfer) return [];
+    const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+    const hasEntries = items.some((it) => typeof it.webkitGetAsEntry === 'function');
+    if (!hasEntries) {
+      return dataTransfer.files ? Array.from(dataTransfer.files) : [];
+    }
+
+    const outFiles = [];
+    const walkEntry = async (entry) => {
+      if (!entry) return;
+      if (entry.isFile) {
+        const file = await new Promise((res, rej) => entry.file(res, rej));
+        outFiles.push(file);
+      } else if (entry.isDirectory) {
+        const children = await readDirectoryEntries(entry.createReader());
+        for (const child of children) {
+          await walkEntry(child);
+        }
+      }
+    };
+
+    for (const item of items) {
+      const entry = item.webkitGetAsEntry();
+      if (entry) await walkEntry(entry);
+    }
+    return outFiles;
+  }
+
   async function ingestFileList(fileList) {
     showNotice('', '');
     const inputs = [];
     const warnings = [];
+    let directIgnoredSecrets = 0;
 
     for (const file of Array.from(fileList)) {
-      const lower = file.name.toLowerCase();
+      const displayName = file.webkitRelativePath || file.name;
+      const lower = displayName.toLowerCase();
+
+      if (!isSupportedFilename(displayName)) continue;
+
+      if (!lower.endsWith('.zip') && isSecretFilename(displayName)) {
+        directIgnoredSecrets++;
+        continue;
+      }
+
       try {
         const buffer = await file.arrayBuffer();
         if (lower.endsWith('.zip')) {
           const entries = await window.DiocronZip.extractZip(buffer);
           const relevant = entries.filter((e) => {
-            const en = e.name.toLowerCase();
             if (e.encrypted) return false;
-            return (
-              en.endsWith('.xml') ||
-              en.endsWith('.tsk') ||
-              en.endsWith('.cron') ||
-              en.endsWith('.txt')
-            );
+            return isSupportedFilename(e.name) && !e.name.toLowerCase().endsWith('.zip');
           });
 
-          // Skip credential/connection files automatically for privacy
           let ignoredSecrets = 0;
           for (const entry of relevant) {
-            const base = entry.name.split('/').pop().toLowerCase();
-            if (
-              base.includes('credential') ||
-              base.includes('connection') ||
-              base.includes('certificate') ||
-              base.includes('pgp') ||
-              base.includes('ssh') ||
-              base.includes('license')
-            ) {
+            if (isSecretFilename(entry.name)) {
               ignoredSecrets++;
               continue;
             }
@@ -94,7 +158,7 @@
           }
         } else {
           const text = window.DiocronZip.decodeTextBuffer(buffer);
-          inputs.push({ name: file.name, text });
+          inputs.push({ name: displayName, text });
         }
       } catch (err) {
         showNotice(`Could not read ${file.name}: ${err.message}`, 'error');
@@ -102,9 +166,15 @@
       }
     }
 
+    if (directIgnoredSecrets > 0) {
+      warnings.push(
+        `Skipped ${directIgnoredSecrets} credential/connection/key file(s) for privacy — only job definitions were parsed.`
+      );
+    }
+
     if (inputs.length === 0) {
       showNotice(
-        'No readable XML, .tsk, or crontab files found in your selection.',
+        'No readable VisualCron (.zip / jobs.xml), Windows Task Scheduler (.xml), RoboTask (.tsk), or Crontab files found in your selection.',
         'error'
       );
       return;
@@ -122,13 +192,25 @@
       const searchInput = $('job-search');
       if (searchInput) searchInput.value = '';
 
-      if (warnings && warnings.length > 0) {
-        showNotice(warnings.join(' '), 'warning');
-      } else if (report.skippedFiles && report.skippedFiles.length > 0) {
-        showNotice(
-          `Parsed ${report.summary.totalJobs} job(s). Skipped ${report.skippedFiles.length} non-job file(s): ${report.skippedFiles.slice(0, 4).join(', ')}`,
-          'warning'
+      const allNotices = [...(warnings || [])];
+      if (report.companionFiles && report.companionFiles.length > 0) {
+        allNotices.push(
+          `Also detected VisualCron companion config(s): ${report.companionFiles.slice(0, 6).join(', ')}.`
         );
+      }
+      if (report.parseErrors && report.parseErrors.length > 0) {
+        allNotices.push(
+          `Could not parse ${report.parseErrors.length} file(s): ${report.parseErrors.slice(0, 2).join('; ')}`
+        );
+      }
+      if (report.skippedFiles && report.skippedFiles.length > 0) {
+        allNotices.push(
+          `Skipped ${report.skippedFiles.length} non-scheduler file(s): ${report.skippedFiles.slice(0, 4).join(', ')}`
+        );
+      }
+
+      if (allNotices.length > 0) {
+        showNotice(allNotices.join(' '), 'warning');
       } else {
         showNotice('', '');
       }
@@ -442,15 +524,37 @@
   function init() {
     const dropzone = $('dropzone');
     const fileInput = $('file-input');
+    const folderInput = $('folder-input');
 
     dropzone.addEventListener('click', (e) => {
       if (e.target.tagName !== 'BUTTON') fileInput.click();
+    });
+
+    dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
     });
 
     $('btn-browse-files').addEventListener('click', (e) => {
       e.stopPropagation();
       fileInput.click();
     });
+
+    if ($('btn-browse-folder') && folderInput) {
+      $('btn-browse-folder').addEventListener('click', (e) => {
+        e.stopPropagation();
+        folderInput.click();
+      });
+
+      folderInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          ingestFileList(e.target.files);
+          e.target.value = '';
+        }
+      });
+    }
 
     fileInput.addEventListener('change', (e) => {
       if (e.target.files && e.target.files.length > 0) {
@@ -468,13 +572,30 @@
       dropzone.classList.remove('is-dragover');
     });
 
-    dropzone.addEventListener('drop', (e) => {
+    dropzone.addEventListener('drop', async (e) => {
       e.preventDefault();
       dropzone.classList.remove('is-dragover');
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        ingestFileList(e.dataTransfer.files);
+      try {
+        const files = await collectDroppedFiles(e.dataTransfer);
+        if (files.length > 0) {
+          ingestFileList(files);
+        }
+      } catch (err) {
+        showNotice(`Could not read dropped files: ${err.message}`, 'error');
       }
     });
+
+    if ($('btn-clear-report')) {
+      $('btn-clear-report').addEventListener('click', () => {
+        currentAnalysis = null;
+        $('results-shell').classList.remove('is-visible');
+        showNotice('', '');
+        const preview = $('telemetry-preview');
+        const hidden = $('wl-telemetry');
+        if (preview) preview.textContent = 'Run the analyzer above (or load a sample) to populate redacted task counts here.';
+        if (hidden) hidden.value = '';
+      });
+    }
 
     // Sample buttons
     document.querySelectorAll('[data-sample]').forEach((btn) => {

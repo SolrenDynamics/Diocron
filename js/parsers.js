@@ -1,12 +1,12 @@
 /**
  * Diocron Multi-Scheduler Migration Parser & Readiness Classifier
- * Unified Pipeline: Source Export -> Adapter -> Canonical IR -> Readiness & Hazard Analysis
+ * Unified Pipeline: Source Export -> Sanitizer -> Adapter -> Canonical IR -> Readiness & Hazard Analysis
  *
  * Supported Tier-1 Formats:
- *  1. VisualCron (VC-Settings.zip or jobs.xml / exported job XML)
- *  2. Windows Task Scheduler (.xml, UTF-16 or UTF-8, single or batch)
- *  3. RoboTask (.tsk INI format, single or batch)
- *  4. Linux/Unix Crontab (.cron, .txt, or pasted text)
+ *  1. VisualCron (VC-Settings.zip or jobs.xml / exported job XML; handles Stats.Active, nested Creds/Conns, 50MB StandardOutput stripping)
+ *  2. Windows Task Scheduler (.xml, UTF-16 or UTF-8, single/multi-file/folder; flags InteractiveToken, S4U+UNC, mapped drives, PT0S)
+ *  3. RoboTask (.tsk INI format, ANSI/UTF-8/UTF-16; handles Enabled=-1, E_GENERAL_SHEDULER, A_EXECSQL, GUI macros)
+ *  4. Linux/Unix Crontab (5-field user crontab & 6-field /etc/crontab system format, CRON_TZ, MAILTO="")
  *
  * 100% client-side. Zero network calls.
  */
@@ -22,7 +22,6 @@
   /* ========================================================================
      1. Diocron v1.0 Compatibility Catalog (Honest Scope Mapping)
      ======================================================================== */
-  // status: 'ready' (native v1.0) | 'partial' (wrapper / manual config) | 'manual' (out of v1.0 scope)
   const TRIGGER_CATALOG = {
     'Time / Cron Schedule': { status: 'ready', note: 'Native cron & calendar schedule trigger in Diocron v1.0' },
     'File / Folder Watcher (Local/SMB)': { status: 'ready', note: 'Native recursive SMB/UNC FileSystemWatcher + settle-delay debounce' },
@@ -58,27 +57,75 @@
     'Active Directory / LDAP Task': { status: 'partial', note: 'Run via PowerShell ActiveDirectory module with AD Run-As credential' },
     'SSRS Report Export': { status: 'manual', note: 'Requires SSRS URL-access script or dedicated reporting tool' },
     'Excel / Office / PDF Automation': { status: 'manual', note: 'COM/Office automation requires interactive desktop or custom PowerShell module (ImportExcel)' },
-    'Desktop GUI / Mouse / Keystroke Macro': { status: 'manual', note: 'Interactive desktop RPA (clicks/windows/dialogs) — outside Diocron headless server scope' },
+    'Desktop GUI / Mouse / Keystroke Macro': { status: 'manual', note: 'Interactive desktop RPA (clicks/windows/dialogs/WebMacro) — outside Diocron headless server scope' },
     'Legacy COM / Custom Plugin': { status: 'manual', note: 'Vendor-specific COM handler or custom plugin requires manual review' },
   };
 
+  const VISUALCRON_COMPANION_FILES = new Set([
+    'variables.xml',
+    'conditions.xml',
+    'notifications.xml',
+    'time_exceptions.xml',
+    'timeexceptions.xml',
+    'exit_codes.xml',
+    'exitcodes.xml',
+    'settings_server.xml',
+    'settings.xml',
+    'users.xml',
+    'usergroups.xml',
+    'task_repository.xml',
+    'network_drives.xml',
+    'servers.xml',
+  ]);
+
   /* ========================================================================
-     2. Lightweight Cross-Environment XML Helper
+     2. XML Pre-Sanitizer & Cross-Environment XML Helper
      ======================================================================== */
-  function parseXmlString(xmlText) {
-    // Strip XML declaration encoding conflicts & leading garbage before '<'
-    const firstTag = xmlText.indexOf('<');
-    const clean = firstTag > 0 ? xmlText.slice(firstTag) : xmlText;
+  /**
+   * Hardens real-world .NET XmlSerializer / Windows XML exports before parsing:
+   *  1. Strips massive <StandardOutput> / <StandardError> blobs (which grow real VisualCron jobs.xml to 30-50 MB).
+   *  2. Strips illegal XML 1.0 control characters (0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F) and their numeric refs (&#x0;..&#x1F;)
+   *     that .NET XmlSerializer emits and that cause fatal browser DOMParser errors.
+   */
+  function sanitizeXmlBeforeParse(rawXml) {
+    if (!rawXml) return '';
+    let s = rawXml;
+    const firstTag = s.indexOf('<');
+    if (firstTag > 0) s = s.slice(firstTag);
+
+    // Strip huge captured job output blobs before DOM allocation
+    s = s.replace(/<(StandardOutput|StandardError)\b[^>]*>[\s\S]*?<\/\1>/gi, '<$1/>');
+
+    // Remove illegal XML 1.0 raw control characters (preserve \t 0x09, \n 0x0A, \r 0x0D)
+    // eslint-disable-next-line no-control-regex
+    s = s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '');
+
+    // Remove illegal XML 1.0 numeric character references like &#x0; &#x1B; &#0; &#7;
+    s = s.replace(/&#x([0-9a-fA-F]+);/g, (match, hex) => {
+      const code = parseInt(hex, 16);
+      if (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20) return match;
+      return '';
+    });
+    s = s.replace(/&#(\d+);/g, (match, dec) => {
+      const code = parseInt(dec, 10);
+      if (code === 9 || code === 10 || code === 13 || code >= 32) return match;
+      return '';
+    });
+
+    return s;
+  }
+
+  function parseXmlString(rawXml) {
+    const clean = sanitizeXmlBeforeParse(rawXml);
 
     if (typeof DOMParser !== 'undefined') {
       const doc = new DOMParser().parseFromString(clean, 'application/xml');
       const errNode = doc.querySelector('parsererror');
       if (errNode) {
-        throw new Error('Invalid XML syntax: ' + errNode.textContent.slice(0, 140));
+        throw new Error('Invalid XML syntax: ' + errNode.textContent.replace(/\s+/g, ' ').trim().slice(0, 140));
       }
       return { mode: 'dom', root: doc.documentElement, doc };
     }
-    // Lightweight fallback XML tree for Node.js unit tests (no jsdom required)
     return { mode: 'lite', root: parseLiteXml(clean) };
   }
 
@@ -93,7 +140,7 @@
   }
 
   /**
-   * Minimal dependency-free XML parser used strictly in Node.js CLI tests.
+   * Minimal dependency-free XML parser used strictly in Node.js CLI unit tests.
    * Browser always uses native DOMParser.
    */
   function parseLiteXml(xml) {
@@ -151,9 +198,24 @@
   function xmlAttr(node, name) {
     if (!node) return '';
     if (typeof node.getAttribute === 'function') {
-      return node.getAttribute(name) || '';
+      const direct = node.getAttribute(name);
+      if (direct) return direct;
+      // Case-insensitive attribute fallback
+      if (node.attributes) {
+        const lower = name.toLowerCase();
+        for (let i = 0; i < node.attributes.length; i++) {
+          if (node.attributes[i].name.toLowerCase() === lower) return node.attributes[i].value || '';
+        }
+      }
+      return '';
     }
-    return (node.attrs && node.attrs[name]) || '';
+    if (!node.attrs) return '';
+    if (node.attrs[name]) return node.attrs[name];
+    const lower = name.toLowerCase();
+    for (const [k, v] of Object.entries(node.attrs)) {
+      if (k.toLowerCase() === lower) return v || '';
+    }
+    return '';
   }
 
   function xmlText(node) {
@@ -194,20 +256,24 @@
     return null;
   }
 
+  function isEmptyGuid(val) {
+    return !val || val === '00000000-0000-0000-0000-000000000000' || val === '0';
+  }
+
   /* ========================================================================
      3. Adapter 1: VisualCron (VC-Settings.zip or jobs.xml)
      ======================================================================== */
-  function mapVisualCronTrigger(rawType, nodeText) {
-    const s = `${rawType} ${nodeText}`.toLowerCase();
-    if (s.includes('remotefile') || s.includes('sftp') || s.includes('ftp')) return 'Remote File Watcher (SFTP/FTPS)';
-    if (s.includes('file') || s.includes('folder')) return 'File / Folder Watcher (Local/SMB)';
-    if (s.includes('eventlog') || s.includes('event_log')) return 'Windows Event Log Trigger';
-    if (s.includes('service')) return 'Windows Service State Trigger';
+  function mapVisualCronTrigger(rawType, nodeText, childTags) {
+    const s = `${rawType} ${nodeText} ${childTags || ''}`.toLowerCase();
+    if (s.includes('remotefile') || s.includes('tremotefile') || s.includes('sftp') || s.includes('ftp')) return 'Remote File Watcher (SFTP/FTPS)';
+    if (s.includes('tfile') || s.includes('file') || s.includes('folder')) return 'File / Folder Watcher (Local/SMB)';
+    if (s.includes('eventlog') || s.includes('teventlog') || s.includes('event_log')) return 'Windows Event Log Trigger';
+    if (s.includes('tservice') || s.includes('service')) return 'Windows Service State Trigger';
     if (s.includes('http') || s.includes('rest') || s.includes('webhook')) return 'HTTP / Webhook Trigger';
-    if (s.includes('mail') || s.includes('imap') || s.includes('pop3') || s.includes('email')) return 'Email / IMAP Trigger';
-    if (s.includes('sql') || s.includes('database')) return 'SQL Query Trigger';
-    if (s.includes('process') || s.includes('wmi') || s.includes('registry')) return 'Process / WMI Trigger';
-    if (s.includes('startup') || s.includes('boot')) return 'Boot / Startup Trigger';
+    if (s.includes('tmail') || s.includes('mail') || s.includes('imap') || s.includes('pop3') || s.includes('email')) return 'Email / IMAP Trigger';
+    if (s.includes('tsql') || s.includes('sql') || s.includes('database')) return 'SQL Query Trigger';
+    if (s.includes('tprocess') || s.includes('process') || s.includes('wmi') || s.includes('registry')) return 'Process / WMI Trigger';
+    if (s.includes('startup') || s.includes('boot') || s.includes('visualcronstart')) return 'Boot / Startup Trigger';
     return 'Time / Cron Schedule';
   }
 
@@ -216,24 +282,27 @@
     const xmlHint = xmlChildren(taskNode).map((c) => xmlTagName(c).toLowerCase()).join(' ');
     const s = `${t} ${xmlHint}`;
 
+    if (s.includes('webmacro') || s.includes('selenium') || s.includes('playwright') || s.includes('desktopmacro') || s.includes('mouse') || s.includes('sendkeys')) {
+      return 'Desktop GUI / Mouse / Keystroke Macro';
+    }
     if (s.includes('powershell')) return 'PowerShell Script';
-    if (s.includes('ssis')) return 'SSIS Package (dtexec)';
-    if (s.includes('ssrs')) return 'SSRS Report Export';
-    if (s.includes('sql') || s.includes('oledb') || s.includes('odbc')) return 'SQL Query / Stored Proc (MSSQL/ODBC)';
-    if (s.includes('sftp') || s.includes('ftp') || s.includes('ftps')) return 'SFTP / FTPS / FTP Transfer';
+    if (s.includes('ssis') || s.includes('dts')) return 'SSIS Package (dtexec)';
+    if (s.includes('ssrs') || s.includes('crystalreport')) return 'SSRS Report Export';
+    if (s.includes('sql') || s.includes('oledb') || s.includes('odbc') || s.includes('bigquery')) return 'SQL Query / Stored Proc (MSSQL/ODBC)';
+    if (s.includes('sftp') || s.includes('ftps') || s.includes('ftp')) return 'SFTP / FTPS / FTP Transfer';
     if (s.includes('pgp')) return 'PGP Encrypt / Decrypt';
     if (s.includes('ssh')) return 'SSH Remote Command';
     if (s.includes('http') || s.includes('rest') || s.includes('webservice') || s.includes('soap')) return 'HTTP / REST API Request';
     if (s.includes('email') || s.includes('mail') || s.includes('smtp')) return 'Email Notification (SMTP)';
     if (s.includes('archive') || s.includes('zip') || s.includes('compress') || s.includes('decompress')) return 'Archive (ZIP / Unzip)';
     if (s.includes('service')) return 'Windows Service Control';
-    if (s.includes('dotnet') || s.includes('assembly') || s.includes('csharp') || s.includes('vbnet')) return 'Inline .NET / C# Code';
+    if (s.includes('dotnet') || s.includes('assembly') || s.includes('csharp') || s.includes('vbnet') || s.includes('unmanageddll')) return 'Inline .NET / C# Code';
     if (s.includes('excel') || s.includes('office') || s.includes('pdf') || s.includes('word')) return 'Excel / Office / PDF Automation';
-    if (s.includes('s3') || s.includes('azure') || s.includes('blob') || s.includes('sharepoint') || s.includes('gcs') || s.includes('cloud')) return 'Cloud Storage (S3 / Azure Blob / SharePoint)';
+    if (s.includes('s3') || s.includes('azure') || s.includes('blob') || s.includes('sharepoint') || s.includes('gcs') || s.includes('cloud') || s.includes('aws')) return 'Cloud Storage (S3 / Azure Blob / SharePoint)';
     if (s.includes('activedirectory') || s.includes('ldap')) return 'Active Directory / LDAP Task';
-    if (s.includes('xml') || s.includes('json') || s.includes('csv') || s.includes('readfile') || s.includes('writefile')) return 'XML / JSON / CSV / Text Transform';
-    if (s.includes('file') || s.includes('copy') || s.includes('delete') || s.includes('rename') || s.includes('listfiles')) return 'File Operations (Copy/Move/Delete/List)';
-    if (s.includes('jobcontrol') || s.includes('wait') || s.includes('loop') || s.includes('variable') || s.includes('setvariable')) return 'Flow / Loop / Job Control';
+    if (s.includes('xml') || s.includes('json') || s.includes('csv') || s.includes('readfile') || s.includes('writefile') || s.includes('filewrite') || s.includes('fileread')) return 'XML / JSON / CSV / Text Transform';
+    if (s.includes('file') || s.includes('copy') || s.includes('delete') || s.includes('rename') || s.includes('listfiles') || s.includes('touch')) return 'File Operations (Copy/Move/Delete/List)';
+    if (s.includes('jobcontrol') || s.includes('internaljob') || s.includes('wait') || s.includes('loop') || s.includes('variable') || s.includes('setvariable') || s.includes('popup')) return 'Flow / Loop / Job Control';
     if (s.includes('execute') || s.includes('cmd') || s.includes('batch') || s.includes('script')) return 'Execute Program / Batch';
     return 'Execute Program / Batch';
   }
@@ -245,11 +314,9 @@
       ...xmlFindAll(root, 'jobclass'),
       ...xmlFindAll(root, 'job'),
     ];
-    // Deduplicate in case a <Job> sits inside a <JobClass>
     const uniqueJobs = [];
     const seen = new Set();
     for (const node of jobNodes) {
-      // Ignore tiny <Job> reference tags inside Flow/JobControl tasks
       const hasName = xmlDirectChildText(node, 'name') || xmlAttr(node, 'name');
       const hasTasks = xmlDirectChild(node, 'tasks') || xmlFindAll(node, 'taskclass').length > 0 || xmlFindAll(node, 'task').length > 0;
       if (!hasName && !hasTasks) continue;
@@ -264,7 +331,11 @@
       const jn = uniqueJobs[i];
       const name = xmlDirectChildText(jn, 'name') || xmlAttr(jn, 'name') || `VisualCron Job #${i + 1}`;
       const group = xmlDirectChildText(jn, 'group') || xmlAttr(jn, 'group') || 'Default';
-      const activeRaw = xmlDirectChildText(jn, 'active') || xmlDirectChildText(jn, 'enabled') || 'true';
+
+      // Real VisualCron JobClass stores Active inside <Stats><Active>true/false</Active></Stats>
+      const statsNode = xmlDirectChild(jn, 'stats');
+      const statsActive = statsNode ? xmlDirectChildText(statsNode, 'active') : '';
+      const activeRaw = statsActive || xmlDirectChildText(jn, 'active') || xmlDirectChildText(jn, 'enabled') || 'true';
       const enabled = activeRaw.toLowerCase() !== 'false' && activeRaw !== '0';
 
       // Extract triggers
@@ -276,15 +347,17 @@
 
       const triggers = [];
       for (const tn of triggerNodes) {
+        const childTags = xmlChildren(tn).map((c) => xmlTagName(c)).join(' ');
         const rawT =
           xmlDirectChildText(tn, 'triggertype') ||
           xmlDirectChildText(tn, 'type') ||
+          xmlAttr(tn, 'TriggerType') ||
           xmlAttr(tn, 'type') ||
-          xmlChildren(tn).map((c) => xmlTagName(c)).join(' ');
+          childTags;
         const desc = xmlDirectChildText(tn, 'description') || xmlDirectChildText(tn, 'name') || '';
         triggers.push({
           rawType: rawT || 'Time',
-          category: mapVisualCronTrigger(rawT, desc),
+          category: mapVisualCronTrigger(rawT, desc, childTags),
           detail: desc || rawT || 'Scheduled',
         });
       }
@@ -304,13 +377,21 @@
       const connectionRefs = new Set();
       const jobHazards = [];
 
-      const jobCred = xmlDirectChildText(jn, 'credentialid');
-      if (jobCred && jobCred !== '00000000-0000-0000-0000-000000000000') credentialRefs.add(jobCred);
+      // Collect CredentialId & ConnectionId both at Job level and nested inside Task sub-objects (Execute/FTP/SQL/File)
+      for (const cn of xmlFindAll(jn, 'credentialid').concat(xmlFindAll(jn, 'impersonatecredentialid'))) {
+        const val = xmlText(cn);
+        if (!isEmptyGuid(val)) credentialRefs.add(val);
+      }
+      for (const cn of xmlFindAll(jn, 'connectionid')) {
+        const val = xmlText(cn);
+        if (!isEmptyGuid(val)) connectionRefs.add(val);
+      }
 
       for (const kn of taskNodes) {
         const kName = xmlDirectChildText(kn, 'name') || xmlAttr(kn, 'name') || 'Task';
         const rawType =
           xmlDirectChildText(kn, 'tasktype') ||
+          xmlAttr(kn, 'TaskType') ||
           xmlDirectChildText(kn, 'type') ||
           xmlAttr(kn, 'type') ||
           '';
@@ -321,17 +402,11 @@
           category: cat,
         });
 
-        const tCred = xmlDirectChildText(kn, 'credentialid') || xmlDirectChildText(kn, 'impersonatecredentialid');
-        if (tCred && tCred !== '00000000-0000-0000-0000-000000000000') credentialRefs.add(tCred);
-
-        const tConn = xmlDirectChildText(kn, 'connectionid');
-        if (tConn && tConn !== '00000000-0000-0000-0000-000000000000') connectionRefs.add(tConn);
-
         const fullTaskText = xmlText(kn);
         if (/\b[d-z]:\\/i.test(fullTaskText) && !/c:\\/i.test(fullTaskText)) {
           jobHazards.push('References non-C: drive letter — verify mapped drives vs. UNC path (\\\\server\\share) under service context.');
         }
-        if (/\{TASK\(|{JOB\(|{USERVAR\(/i.test(fullTaskText)) {
+        if (/\{TASK\(|\{JOB\(|\{USERVAR\(|\{TRIGGER\(/i.test(fullTaskText)) {
           jobHazards.push('Uses VisualCron dynamic variable syntax ({TASK(...) / {USERVAR(...)}) — mapped to Diocron step output variables.');
         }
       }
@@ -341,8 +416,13 @@
         jobHazards.push(`Contains ${flowNodes.length} VisualCron Flow rule(s) — verify On-Error / On-Success branching order.`);
       }
 
+      const condNodes = xmlFindAll(jn, 'conditionsetid').filter((n) => !isEmptyGuid(xmlText(n)));
+      if (condNodes.length > 0) {
+        jobHazards.push(`References ${condNodes.length} VisualCron Condition Set(s) — review pre-run condition checks during import.`);
+      }
+
       jobs.push({
-        id: `vc-${i + 1}`,
+        id: `vc-${i + 1}-${fileName}`,
         source: 'VisualCron',
         sourceFile: fileName,
         name,
@@ -373,9 +453,8 @@
       const tn = taskNodes[i];
       const regInfo = xmlDirectChild(tn, 'registrationinfo');
       const uri = regInfo ? xmlDirectChildText(regInfo, 'uri') : '';
-      const desc = regInfo ? xmlDirectChildText(regInfo, 'description') : '';
       const cleanUri = uri ? uri.replace(/^\\+/, '') : '';
-      const baseFileName = fileName.replace(/\.xml$/i, '');
+      const baseFileName = (fileName || '').split('/').pop().replace(/\.xml$/i, '');
       const name = cleanUri ? cleanUri.split('\\').pop() : baseFileName || `Scheduled Task #${i + 1}`;
       const group = cleanUri && cleanUri.includes('\\')
         ? cleanUri.split('\\').slice(0, -1).join('\\')
@@ -391,6 +470,7 @@
       const principalsNode = xmlDirectChild(tn, 'principals');
       const principals = principalsNode ? xmlFindAll(principalsNode, 'principal') : [];
       const credLabels = [];
+      let usesS4U = false;
       for (const p of principals) {
         const userId = xmlDirectChildText(p, 'userid') || xmlDirectChildText(p, 'groupid');
         const logonType = xmlDirectChildText(p, 'logontype');
@@ -398,18 +478,25 @@
         if (logonType && logonType.toLowerCase() === 'interactivetoken') {
           hazards.push('LogonType=InteractiveToken: task breaks when user logs off. Diocron runs headless via AD Run-As service account.');
         }
+        if (logonType && logonType.toLowerCase() === 's4u') {
+          usesS4U = true;
+        }
       }
 
       // Triggers
       const triggersNode = xmlDirectChild(tn, 'triggers');
       const triggers = [];
+      let triggerExecLimit = '';
       if (triggersNode) {
         for (const ch of xmlChildren(triggersNode)) {
           const tag = xmlTagName(ch).toLowerCase();
+          const tLim = xmlDirectChildText(ch, 'executiontimelimit');
+          if (tLim) triggerExecLimit = tLim;
+
           if (tag === 'calendartrigger' || tag === 'timetrigger') {
             triggers.push({ rawType: xmlTagName(ch), category: 'Time / Cron Schedule', detail: xmlDirectChildText(ch, 'startboundary') || 'Calendar schedule' });
-          } else if (tag === 'boottrigger') {
-            triggers.push({ rawType: 'BootTrigger', category: 'Boot / Startup Trigger', detail: 'At system startup' });
+          } else if (tag === 'boottrigger' || tag === 'registrationtrigger') {
+            triggers.push({ rawType: xmlTagName(ch), category: 'Boot / Startup Trigger', detail: tag === 'boottrigger' ? 'At system startup' : 'On registration' });
           } else if (tag === 'eventtrigger') {
             triggers.push({ rawType: 'EventTrigger', category: 'Windows Event Log Trigger', detail: 'Windows Event subscription' });
           } else if (tag === 'logontrigger' || tag === 'idletrigger' || tag === 'sessionstatechangetrigger') {
@@ -426,31 +513,36 @@
       // Actions
       const actionsNode = xmlDirectChild(tn, 'actions');
       const tasks = [];
+      let referencesUnc = false;
       if (actionsNode) {
         for (const ch of xmlChildren(actionsNode)) {
           const tag = xmlTagName(ch).toLowerCase();
           if (tag === 'exec') {
             const cmd = xmlDirectChildText(ch, 'command');
             const args = xmlDirectChildText(ch, 'arguments');
-            const combined = `${cmd} ${args}`.toLowerCase();
+            const workDir = xmlDirectChildText(ch, 'workingdirectory');
+            const fullCmd = `${cmd} ${args} ${workDir}`;
+            const combined = fullCmd.toLowerCase();
             let cat = 'Execute Program / Batch';
             if (combined.includes('powershell') || combined.includes('pwsh') || combined.includes('.ps1')) {
               cat = 'PowerShell Script';
-            } else if (combined.includes('sqlcmd') || combined.includes('invoke-sqlcmd')) {
+            } else if (combined.includes('sqlcmd') || combined.includes('invoke-sqlcmd') || combined.includes('bcp.exe')) {
               cat = 'SQL Query / Stored Proc (MSSQL/ODBC)';
             } else if (combined.includes('dtexec')) {
               cat = 'SSIS Package (dtexec)';
-            } else if (combined.includes('winscp') || combined.includes('sftp') || combined.includes('psftp')) {
+            } else if (combined.includes('winscp') || combined.includes('sftp') || combined.includes('psftp') || combined.includes('filezilla')) {
               cat = 'SFTP / FTPS / FTP Transfer';
             } else if (combined.includes('robocopy') || combined.includes('xcopy')) {
               cat = 'File Operations (Copy/Move/Delete/List)';
+            } else if (combined.includes('curl') || combined.includes('invoke-restmethod') || combined.includes('invoke-webrequest')) {
+              cat = 'HTTP / REST API Request';
             }
 
-            if (/\b[e-z]:\\/i.test(`${cmd} ${args}`)) {
-              hazards.push('References mapped drive letter (e.g. M:\\) — convert to UNC path (\\\\server\\share) for reliable headless execution.');
+            if (/\\\\[A-Za-z0-9._-]+\\/.test(fullCmd)) {
+              referencesUnc = true;
             }
-            if (combined.includes(' -executionpolicy bypass') || combined.includes('.ps1')) {
-              // Helpful note only if using PowerShell 5.1 legacy quirks
+            if (/\b[e-z]:\\/i.test(fullCmd)) {
+              hazards.push('References mapped drive letter (e.g. M:\\) — convert to UNC path (\\\\server\\share) for reliable headless execution.');
             }
             tasks.push({ name: cmd ? cmd.split(/[\\/]/).pop() : 'Exec', rawType: `Exec (${cmd || 'command'})`, category: cat });
           } else if (tag === 'comhandler') {
@@ -466,10 +558,18 @@
         }
       }
 
+      if (usesS4U && referencesUnc) {
+        hazards.push('LogonType=S4U ("Do not store password") combined with UNC network share (\\\\server\\share): S4U tokens cannot authenticate to remote network shares. Diocron solves this via DPAPI-stored AD Run-As.');
+      } else if (usesS4U) {
+        hazards.push('LogonType=S4U ("Do not store password"): cannot access network shares or remote SQL Integrated Auth — verify whether UNC/SQL access is needed.');
+      }
+
       if (settings) {
         const limit = xmlDirectChildText(settings, 'executiontimelimit');
         if (limit === 'PT0S') {
           hazards.push('ExecutionTimeLimit is disabled (PT0S) — recommend configuring a watchdog timeout in Diocron to prevent hung processes.');
+        } else if (limit && triggerExecLimit && limit !== triggerExecLimit) {
+          hazards.push(`Conflicting ExecutionTimeLimit values (Trigger=${triggerExecLimit} vs Settings=${limit}) — can cause silent Task Scheduler timeout bugs.`);
         }
       }
 
@@ -478,7 +578,7 @@
         source: 'Windows Task Scheduler',
         sourceFile: fileName,
         name,
-        group: desc ? `${group}` : group,
+        group,
         enabled,
         triggers,
         tasks,
@@ -497,19 +597,21 @@
      ======================================================================== */
   function mapRoboTaskAction(actionId) {
     const a = (actionId || '').toUpperCase();
-    if (a.startsWith('A_MOUSE') || a.startsWith('A_WINDOW') || a.startsWith('A_DIALOG') || a.includes('SENDKEYS') || a.includes('SCREENSHOT') || a.includes('COLOR')) {
+    if (a === 'A_MISC_COMMENT' || a === 'A_COMMENT') return null; // skip pure comment steps
+    if (a.startsWith('A_MOUSE') || a.startsWith('A_WINDOW') || a.startsWith('A_DIALOG') || a.includes('SENDKEYS') || a.includes('SCREENSHOT') || a.includes('COLOR') || a.startsWith('A_DESKTOP')) {
       return 'Desktop GUI / Mouse / Keystroke Macro';
     }
     if (a.startsWith('A_SFTP') || a.startsWith('A_FTP') || a.startsWith('A_SSLFTP')) return 'SFTP / FTPS / FTP Transfer';
+    if (a.startsWith('A_FILE_TEXT') || a.startsWith('A_STR_') || a.startsWith('A_REGEXP') || a.startsWith('A_CSV') || a.startsWith('A_JSON') || a.startsWith('A_XML')) return 'XML / JSON / CSV / Text Transform';
     if (a.startsWith('A_FILE') || a.startsWith('A_FOLDER') || a.startsWith('A_SYNCHRONIZE')) return 'File Operations (Copy/Move/Delete/List)';
     if (a.startsWith('A_ZIP') || a.includes('PACK') || a.includes('UNPACK')) return 'Archive (ZIP / Unzip)';
-    if (a.startsWith('A_SQL') || a.startsWith('A_DB')) return 'SQL Query / Stored Proc (MSSQL/ODBC)';
+    if (a.startsWith('A_SQL') || a.startsWith('A_EXECSQL') || a.startsWith('A_DB')) return 'SQL Query / Stored Proc (MSSQL/ODBC)';
     if (a.startsWith('A_EMAIL') || a.startsWith('A_SMTP') || a.startsWith('A_INET_SENDMAIL')) return 'Email Notification (SMTP)';
     if (a.startsWith('A_INET') || a.startsWith('A_REST') || a.startsWith('A_HTTP') || a.startsWith('A_WEB')) return 'HTTP / REST API Request';
     if (a.startsWith('A_SERVICE')) return 'Windows Service Control';
     if (a.startsWith('A_POWERSHELL') || a.startsWith('A_SCRIPT_PS')) return 'PowerShell Script';
     if (a.startsWith('A_EXCEL') || a.startsWith('A_PDF')) return 'Excel / Office / PDF Automation';
-    if (a.startsWith('A_FLOW') || a.startsWith('A_LOOP') || a.startsWith('A_VARIABLES') || a.startsWith('A_TASK')) return 'Flow / Loop / Job Control';
+    if (a.startsWith('A_FLOW') || a.startsWith('A_LOOP') || a.startsWith('A_VARIABLES') || a.startsWith('A_TASK') || a.startsWith('A_ROBOTASK') || a.startsWith('A_GENERAL_PAUSE')) return 'Flow / Loop / Job Control';
     if (a.startsWith('A_GENERAL_RUN') || a.startsWith('A_MISC_RUN')) return 'Execute Program / Batch';
     return 'Execute Program / Batch';
   }
@@ -521,6 +623,8 @@
     if (e.includes('SERVICE')) return 'Windows Service State Trigger';
     if (e.includes('MAIL') || e.includes('IMAP')) return 'Email / IMAP Trigger';
     if (e.includes('WEBHOOK') || e.includes('HTTP')) return 'HTTP / Webhook Trigger';
+    // Handles RoboTask's real "E_GENERAL_SHEDULER" (missing 'c') and "E_GENERAL_CYCLIC"
+    if (e.includes('SHEDULER') || e.includes('SCHEDULER') || e.includes('CYCLIC') || e.includes('TIME')) return 'Time / Cron Schedule';
     return 'Time / Cron Schedule';
   }
 
@@ -557,7 +661,9 @@
     }
 
     const root = sections['Root'] || {};
-    const name = parseRoboTaskValue(root.Name) || fileName.replace(/\.tsk$/i, '') || 'RoboTask Job';
+    const baseName = (fileName || '').split('/').pop().replace(/\.tsk$/i, '');
+    const name = parseRoboTaskValue(root.Name) || baseName || 'RoboTask Job';
+    // RoboTask uses Delphi/Win32 booleans: INTEGER|-1 or INTEGER|1 = enabled, INTEGER|0 = disabled
     const enabledVal = parseRoboTaskValue(root.Enabled);
     const enabled = enabledVal !== '0' && enabledVal.toLowerCase() !== 'false';
 
@@ -568,9 +674,12 @@
     for (const [secName, kv] of Object.entries(sections)) {
       if (/^Actions\\Action\d+$/i.test(secName)) {
         const actionId = parseRoboTaskValue(kv.ActionID || kv.ActionId);
+        const stepEnabled = parseRoboTaskValue(kv.Enabled);
+        if (stepEnabled === '0') continue; // skip disabled comment/action steps
         const stepName = parseRoboTaskValue(kv.Name) || actionId || secName;
         if (actionId) {
           const cat = mapRoboTaskAction(actionId);
+          if (!cat) continue; // ignore A_MISC_COMMENT
           tasks.push({ name: stepName, rawType: actionId, category: cat });
           if (cat === 'Desktop GUI / Mouse / Keystroke Macro') {
             hazards.push(`Action "${actionId}" requires interactive desktop GUI session — not supported in headless Windows Server mode.`);
@@ -611,12 +720,25 @@
   }
 
   /* ========================================================================
-     6. Adapter 4: Crontab (.cron / .txt / pasted text)
+     6. Adapter 4: Crontab (.cron / .txt / /etc/crontab / pasted text)
      ======================================================================== */
+  function looksLikeSystemCronUser(token, nextToken) {
+    if (!token || !nextToken) return false;
+    // If token looks like a path, env assignment, or known binary, it's NOT a username
+    if (token.includes('/') || token.includes('=') || token.includes('.') || token.startsWith('-')) return false;
+    if (/^(curl|wget|bash|sh|zsh|python|python3|node|php|perl|ruby|pwsh|powershell|sftp|scp|rsync|tar|zip|gzip|sqlcmd|psql|mysql|ssh|find|rm|cp|mv|echo|date|docker|systemctl|certbot)$/i.test(token)) {
+      return false;
+    }
+    // Username pattern followed by a command/path
+    return /^[a-z_][a-z0-9_-]{0,31}$/i.test(token) && (nextToken.startsWith('/') || /^[a-z0-9_.-]+$/i.test(nextToken));
+  }
+
   function parseCrontabText(text, fileName) {
     const lines = text.split(/\r?\n/);
     const jobs = [];
+    let mailtoSeen = false;
     let mailto = '';
+    let cronTz = '';
     let idx = 0;
 
     for (const rawLine of lines) {
@@ -625,25 +747,39 @@
 
       const envMatch = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
       if (envMatch) {
-        if (envMatch[1].toUpperCase() === 'MAILTO') {
-          mailto = envMatch[2].replace(/^["']|["']$/g, '').trim();
+        const key = envMatch[1].toUpperCase();
+        const val = envMatch[2].replace(/^["']|["']$/g, '').trim();
+        if (key === 'MAILTO') {
+          mailtoSeen = true;
+          mailto = val;
+        } else if (key === 'CRON_TZ' || key === 'TZ') {
+          cronTz = val;
         }
         continue;
       }
 
       let schedule = '';
-      let command = '';
+      let restParts = [];
       if (line.startsWith('@')) {
         const parts = line.split(/\s+/);
+        if (parts.length < 2) continue;
         schedule = parts[0];
-        command = parts.slice(1).join(' ');
+        restParts = parts.slice(1);
       } else {
         const parts = line.split(/\s+/);
         if (parts.length < 6) continue;
         schedule = parts.slice(0, 5).join(' ');
-        command = parts.slice(5).join(' ');
+        restParts = parts.slice(5);
       }
 
+      // Detect 6-field /etc/crontab & /etc/cron.d/* username column
+      let runAsUser = '';
+      if (restParts.length >= 2 && looksLikeSystemCronUser(restParts[0], restParts[1])) {
+        runAsUser = restParts[0];
+        restParts = restParts.slice(1);
+      }
+
+      const command = restParts.join(' ').replace(/\\%/g, '%');
       idx++;
       const lower = command.toLowerCase();
       let cat = 'Execute Program / Batch';
@@ -661,25 +797,30 @@
       if (/\/usr\/|\/var\/|\/opt\/|\/etc\//.test(command)) {
         hazards.push('Contains Linux/POSIX paths — adjust script paths or target via Diocron SSH step when running on Windows Server.');
       }
-      if (!mailto) {
+      if (mailtoSeen && mailto === '') {
+        hazards.push('MAILTO="" explicitly silences all cron failure emails — configure Diocron SMTP/Webhook alerts on failure.');
+      } else if (!mailto) {
         hazards.push('No MAILTO configured in crontab — failures currently go un-alerted.');
+      }
+      if (cronTz) {
+        hazards.push(`Uses explicit timezone override (CRON_TZ=${cronTz}) — set matching timezone on the Diocron schedule.`);
       }
 
       const triggerCat = schedule.toLowerCase() === '@reboot' ? 'Boot / Startup Trigger' : 'Time / Cron Schedule';
-      const shortCmd = command.split(/[|;&]/)[0].trim().slice(0, 48);
+      const shortCmd = command.split(/[|;&]/)[0].trim().slice(0, 52);
 
       jobs.push({
-        id: `cron-${idx}`,
+        id: `cron-${idx}-${fileName || 'paste'}`,
         source: 'Crontab',
         sourceFile: fileName || 'crontab',
         name: shortCmd || `Cron Job #${idx}`,
-        group: 'Crontab',
+        group: runAsUser ? `Crontab (${runAsUser})` : 'Crontab',
         enabled: true,
         triggers: [{ rawType: schedule, category: triggerCat, detail: schedule }],
         tasks: [{ name: shortCmd || 'Command', rawType: 'Shell Command', category: cat }],
-        credentialsCount: 0,
+        credentialsCount: runAsUser ? 1 : 0,
         connectionsCount: 0,
-        credentialLabels: [],
+        credentialLabels: runAsUser ? [runAsUser] : [],
         hazards,
       });
     }
@@ -692,15 +833,19 @@
      ======================================================================== */
   function detectFormat(text, fileName) {
     const lowerName = (fileName || '').toLowerCase();
-    const head = text.slice(0, 2000);
+    const baseName = lowerName.split('/').pop();
+    const head = text.slice(0, 2500);
 
-    if (lowerName.endsWith('.tsk') || (/\[Root\]/i.test(head) && /ActionID=|RoboTask/i.test(text))) {
+    if (VISUALCRON_COMPANION_FILES.has(baseName)) {
+      return 'visualcron_companion';
+    }
+    if (lowerName.endsWith('.tsk') || (/\[Root\]/i.test(head) && /ActionID=|EventID=|RoboTask/i.test(text))) {
       return 'robotask';
     }
     if (/schemas\.microsoft\.com\/windows\/2004\/02\/mit\/task/i.test(head) || (/<Task[\s>]/i.test(head) && /<Actions[\s>]/i.test(text))) {
       return 'windows_task_scheduler';
     }
-    if (/<ArrayOfJobClass|<JobClass|<VisualCron|jobs\.xml/i.test(head) || lowerName.includes('jobs.xml') || (/<Jobs[\s>]/i.test(head) && /<Task/i.test(text))) {
+    if (/<ArrayOfJobClass|<JobClass|<VisualCron/i.test(head) || baseName === 'jobs.xml' || (/^jobs\..*\.xml$/i.test(baseName)) || (/<Jobs[\s>]/i.test(head) && /<Task/i.test(text))) {
       return 'visualcron';
     }
     if (lowerName.endsWith('.cron') || lowerName.includes('crontab') || /^\s*(@(reboot|yearly|annually|monthly|weekly|daily|hourly)|[\d*/,-]+\s+[\d*/,-]+\s+[\d*/,-]+\s+[\d*/,-]+\s+[\d*/,-]+)\s+\S+/m.test(text)) {
@@ -710,7 +855,7 @@
   }
 
   function classifyJob(job) {
-    let worst = 'ready'; // ready < partial < manual
+    let worst = 'ready';
     const notes = [...(job.hazards || [])];
 
     const bump = (status) => {
@@ -787,7 +932,7 @@
       .map(([message, count]) => ({
         message,
         count,
-        severity: /InteractiveToken|desktop GUI|ComHandler/i.test(message) ? 'critical' : 'warning',
+        severity: /InteractiveToken|S4U.*UNC|desktop GUI|ComHandler/i.test(message) ? 'critical' : 'warning',
       }))
       .sort((a, b) => (b.severity === 'critical' ? 1 : 0) - (a.severity === 'critical' ? 1 : 0) || b.count - a.count);
 
@@ -814,10 +959,6 @@
     };
   }
 
-  /**
-   * Produces a strictly redacted summary containing ZERO job names, paths,
-   * usernames, or hostnames — safe to paste into change tickets or feature voting.
-   */
   function buildRedactedSummary(analysis) {
     const s = analysis.summary;
     const topTasks = analysis.tasks.slice(0, 6).map((t) => `${t.name}: ${t.count}`).join(', ');
@@ -837,34 +978,56 @@
     ].join('\n');
   }
 
-  /**
-   * Parses an array of { name: string, text: string } files and runs unified analysis.
-   */
   function parseMultipleInputs(inputs) {
     const allJobs = [];
     const detectedSources = new Set();
     const skippedFiles = [];
+    const companionFiles = [];
+    const parseErrors = [];
 
     for (const item of inputs) {
       const fmt = detectFormat(item.text, item.name);
-      if (fmt === 'visualcron') {
-        detectedSources.add('VisualCron');
-        allJobs.push(...parseVisualCronXml(item.text, item.name));
-      } else if (fmt === 'windows_task_scheduler') {
-        detectedSources.add('Windows Task Scheduler');
-        allJobs.push(...parseWindowsTaskXml(item.text, item.name));
-      } else if (fmt === 'robotask') {
-        detectedSources.add('RoboTask');
-        allJobs.push(...parseRoboTaskTsk(item.text, item.name));
-      } else if (fmt === 'crontab') {
-        detectedSources.add('Crontab');
-        allJobs.push(...parseCrontabText(item.text, item.name));
-      } else {
-        skippedFiles.push(item.name);
+      if (fmt === 'visualcron_companion') {
+        companionFiles.push(item.name.split('/').pop());
+        continue;
+      }
+      try {
+        if (fmt === 'visualcron') {
+          const parsed = parseVisualCronXml(item.text, item.name);
+          if (parsed.length > 0) {
+            detectedSources.add('VisualCron');
+            allJobs.push(...parsed);
+          }
+        } else if (fmt === 'windows_task_scheduler') {
+          const parsed = parseWindowsTaskXml(item.text, item.name);
+          if (parsed.length > 0) {
+            detectedSources.add('Windows Task Scheduler');
+            allJobs.push(...parsed);
+          }
+        } else if (fmt === 'robotask') {
+          const parsed = parseRoboTaskTsk(item.text, item.name);
+          if (parsed.length > 0) {
+            detectedSources.add('RoboTask');
+            allJobs.push(...parsed);
+          }
+        } else if (fmt === 'crontab') {
+          const parsed = parseCrontabText(item.text, item.name);
+          if (parsed.length > 0) {
+            detectedSources.add('Crontab');
+            allJobs.push(...parsed);
+          }
+        } else {
+          skippedFiles.push(item.name);
+        }
+      } catch (err) {
+        parseErrors.push(`${item.name}: ${err.message}`);
       }
     }
 
     if (allJobs.length === 0) {
+      if (parseErrors.length > 0) {
+        throw new Error(`Could not parse file(s): ${parseErrors[0]}`);
+      }
       throw new Error(
         'No recognized jobs found. Supported formats: VisualCron (VC-Settings.zip or jobs.xml), Windows Task Scheduler (.xml), RoboTask (.tsk), or Crontab (.cron/.txt).'
       );
@@ -877,6 +1040,8 @@
       inputs.map((i) => i.name)
     );
     report.skippedFiles = skippedFiles;
+    report.companionFiles = Array.from(new Set(companionFiles));
+    report.parseErrors = parseErrors;
     return report;
   }
 
@@ -888,86 +1053,86 @@
       fileName: 'sample-visualcron-jobs.xml',
       text: `<?xml version="1.0" encoding="utf-8"?>
 <ArrayOfJobClass>
-  <JobClass><Name>ERP Nightly Invoice SFTP Pull</Name><Group>Finance MFT</Group><Active>true</Active><CredentialId>a1111111-1111-1111-1111-111111111111</CredentialId>
+  <JobClass><Name>ERP Nightly Invoice SFTP Pull</Name><Group>Finance MFT</Group><Stats><Active>true</Active></Stats><CredentialId>a1111111-1111-1111-1111-111111111111</CredentialId>
     <Triggers><TriggerClass><TriggerType>RemoteFile</TriggerType><Description>Watch /outbound/*.csv on Bank SFTP</Description></TriggerClass></Triggers>
     <Tasks>
-      <TaskClass><Name>Download Bank CSVs</Name><TaskType>FTP</TaskType><ConnectionId>c1001</ConnectionId></TaskClass>
+      <TaskClass><Name>Download Bank CSVs</Name><TaskType>FTP</TaskType><FTP><ConnectionId>c1001</ConnectionId></FTP></TaskClass>
       <TaskClass><Name>Decrypt PGP Payload</Name><TaskType>PGP</TaskType></TaskClass>
-      <TaskClass><Name>Bulk Insert Staging</Name><TaskType>SQL</TaskType><ConnectionId>c1002</ConnectionId></TaskClass>
+      <TaskClass><Name>Bulk Insert Staging</Name><TaskType>SQL</TaskType><SQL><ConnectionId>c1002</ConnectionId></SQL></TaskClass>
       <TaskClass><Name>Notify AP Desk</Name><TaskType>Email</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>EDI 850 Order Drop Watcher</Name><Group>Supply Chain</Group><Active>true</Active><CredentialId>a2222222-2222-2222-2222-222222222222</CredentialId>
+  <JobClass><Name>EDI 850 Order Drop Watcher</Name><Group>Supply Chain</Group><Stats><Active>true</Active></Stats><CredentialId>a2222222-2222-2222-2222-222222222222</CredentialId>
     <Triggers><TriggerClass><TriggerType>File</TriggerType><Description>Recursive UNC watch \\\\filesrv01\\edi\\inbox\\*.edi</Description></TriggerClass></Triggers>
     <Tasks>
-      <TaskClass><Name>Validate &amp; Stage EDI</Name><TaskType>PowerShell</TaskType><CredentialId>a2222222-2222-2222-2222-222222222222</CredentialId></TaskClass>
+      <TaskClass><Name>Validate &amp; Stage EDI</Name><TaskType>PowerShell</TaskType><PowerShell><CredentialId>a2222222-2222-2222-2222-222222222222</CredentialId></PowerShell></TaskClass>
       <TaskClass><Name>Archive Processed Files</Name><TaskType>Archive</TaskType></TaskClass>
       <TaskClass><Name>Move to Processed Share</Name><TaskType>FileCopy</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>SQL Warehouse Nightly ETL</Name><Group>Data Ops</Group><Active>true</Active>
+  <JobClass><Name>SQL Warehouse Nightly ETL</Name><Group>Data Ops</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Daily 02:15 AM</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Run SSIS Billing Package</Name><TaskType>SSIS</TaskType></TaskClass>
-      <TaskClass><Name>Rebuild Warehouse Indexes</Name><TaskType>SQL</TaskType><ConnectionId>c1003</ConnectionId></TaskClass>
+      <TaskClass><Name>Rebuild Warehouse Indexes</Name><TaskType>SQL</TaskType><SQL><ConnectionId>c1003</ConnectionId></SQL></TaskClass>
     </Tasks>
     <Flows><FlowClass><OnError>NotifyOps</OnError></FlowClass></Flows>
   </JobClass>
-  <JobClass><Name>AD Stale User Offboarding</Name><Group>IT Infrastructure</Group><Active>true</Active><CredentialId>a3333333-3333-3333-3333-333333333333</CredentialId>
+  <JobClass><Name>AD Stale User Offboarding</Name><Group>IT Infrastructure</Group><Stats><Active>true</Active></Stats><CredentialId>a3333333-3333-3333-3333-333333333333</CredentialId>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Weekdays 06:00 AM</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Disable 90-Day Inactive AD Accounts</Name><TaskType>ActiveDirectory</TaskType></TaskClass>
       <TaskClass><Name>Post Audit Webhook</Name><TaskType>HTTP</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Print Spooler Auto-Heal</Name><Group>IT Infrastructure</Group><Active>true</Active>
+  <JobClass><Name>Print Spooler Auto-Heal</Name><Group>IT Infrastructure</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Service</TriggerType><Description>Trigger when Spooler stops</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Restart Spooler Service</Name><TaskType>Service</TaskType></TaskClass>
       <TaskClass><Name>Alert Helpdesk</Name><TaskType>Email</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Legacy Mapped-Drive Export</Name><Group>Finance MFT</Group><Active>true</Active>
+  <JobClass><Name>Legacy Mapped-Drive Export</Name><Group>Finance MFT</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Hourly</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Export Payroll Batch</Name><TaskType>Execute</TaskType><Command>M:\\Payroll\\export_batch.exe {USERVAR(BatchDate)}</Command></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Executive Monthly SSRS Board Pack</Name><Group>Reporting</Group><Active>true</Active>
+  <JobClass><Name>Executive Monthly SSRS Board Pack</Name><Group>Reporting</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>1st of Month 05:00 AM</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Render SSRS Executive PDF</Name><TaskType>SSRS</TaskType></TaskClass>
       <TaskClass><Name>Email Board Pack</Name><TaskType>Email</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>S3 Offsite Log Archival</Name><Group>Compliance</Group><Active>true</Active>
+  <JobClass><Name>S3 Offsite Log Archival</Name><Group>Compliance</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Sunday 01:00 AM</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Compress IIS Logs</Name><TaskType>Archive</TaskType></TaskClass>
       <TaskClass><Name>Upload Archive to S3</Name><TaskType>S3Upload</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Security Event 4740 Lockout Alert</Name><Group>Security</Group><Active>true</Active>
+  <JobClass><Name>Security Event 4740 Lockout Alert</Name><Group>Security</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>EventLog</TriggerType><Description>Security Log Event ID 4740</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Enrich Lockout Source</Name><TaskType>PowerShell</TaskType></TaskClass>
       <TaskClass><Name>Send SOC Webhook</Name><TaskType>HTTP</TaskType></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Linux App Server Cache Purge</Name><Group>IT Infrastructure</Group><Active>true</Active>
+  <JobClass><Name>Linux App Server Cache Purge</Name><Group>IT Infrastructure</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>HTTP</TriggerType><Description>Webhook from CI deploy</Description></TriggerClass></Triggers>
     <Tasks>
-      <TaskClass><Name>Run Remote SSH Flush</Name><TaskType>SSH</TaskType><ConnectionId>c1004</ConnectionId></TaskClass>
+      <TaskClass><Name>Run Remote SSH Flush</Name><TaskType>SSH</TaskType><SSH><ConnectionId>c1004</ConnectionId></SSH></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Partner FTPS Inventory Sync</Name><Group>Supply Chain</Group><Active>true</Active>
+  <JobClass><Name>Partner FTPS Inventory Sync</Name><Group>Supply Chain</Group><Stats><Active>true</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Every 30 minutes</Description></TriggerClass></Triggers>
     <Tasks>
-      <TaskClass><Name>Query Inventory SQL</Name><TaskType>SQL</TaskType><ConnectionId>c1002</ConnectionId></TaskClass>
-      <TaskClass><Name>Push via FTPS</Name><TaskType>FTPS</TaskType><ConnectionId>c1005</ConnectionId></TaskClass>
+      <TaskClass><Name>Query Inventory SQL</Name><TaskType>SQL</TaskType><SQL><ConnectionId>c1002</ConnectionId></SQL></TaskClass>
+      <TaskClass><Name>Push via FTPS</Name><TaskType>FTPS</TaskType><FTP><ConnectionId>c1005</ConnectionId></FTP></TaskClass>
     </Tasks>
   </JobClass>
-  <JobClass><Name>Legacy Macro Spreadsheet Rollup</Name><Group>Reporting</Group><Active>false</Active>
+  <JobClass><Name>Legacy Macro Spreadsheet Rollup</Name><Group>Reporting</Group><Stats><Active>false</Active></Stats>
     <Triggers><TriggerClass><TriggerType>Time</TriggerType><Description>Disabled legacy job</Description></TriggerClass></Triggers>
     <Tasks>
       <TaskClass><Name>Refresh Excel Workbook</Name><TaskType>Excel</TaskType></TaskClass>
@@ -1023,7 +1188,7 @@
 ;*****************************
 [Root]
 Name=STRING|"Partner MFT Watch & GUI Alert"
-Enabled=INTEGER|1
+Enabled=INTEGER|-1
 Folder=STRING|"Operations"
 
 [Events]
@@ -1031,7 +1196,7 @@ Event1=FOLDER
 
 [Events\\Event1]
 EventID=STRING|"E_FILE_MONITOR"
-Enabled=INTEGER|1
+Enabled=INTEGER|-1
 
 [Actions]
 Action1=FOLDER
@@ -1041,18 +1206,22 @@ Action4=FOLDER
 
 [Actions\\Action1]
 ActionID=STRING|"A_SFTP_DOWNLOAD"
+Enabled=INTEGER|-1
 Name=STRING|"Pull Partner Manifests"
 
 [Actions\\Action2]
 ActionID=STRING|"A_ZIP_UNPACK"
+Enabled=INTEGER|-1
 Name=STRING|"Extract Daily Zip"
 
 [Actions\\Action3]
-ActionID=STRING|"A_SQL_QUERY"
+ActionID=STRING|"A_EXECSQL"
+Enabled=INTEGER|-1
 Name=STRING|"Load Staging Table"
 
 [Actions\\Action4]
 ActionID=STRING|"A_DIALOG_MESSAGE"
+Enabled=INTEGER|-1
 Name=STRING|"Popup Completion Alert"
 `,
     },
@@ -1075,6 +1244,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
   return {
     TRIGGER_CATALOG,
     TASK_CATALOG,
+    sanitizeXmlBeforeParse,
     detectFormat,
     parseVisualCronXml,
     parseWindowsTaskXml,

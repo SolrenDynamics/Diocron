@@ -95,7 +95,9 @@
               </div>
               <div class="dropzone-controls">
                 <button type="button" class="btn btn-primary btn-sm" id="btn-browse-files">Choose Local Files</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-browse-folder">Choose Folder</button>
                 <input type="file" id="file-input" multiple accept=".zip,.xml,.tsk,.cron,.txt" hidden>
+                <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
               </div>
             </div>
 
@@ -175,6 +177,7 @@
               <button type="button" class="btn btn-primary btn-sm" id="btn-export-html">Download HTML Audit Report</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-export-json">Export JSON</button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-copy-summary">Copy Redacted Summary</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-clear-report" title="Clear parsed data from browser RAM">Clear</button>
             </div>
           </div>
 
