@@ -6,10 +6,8 @@
 (function () {
   'use strict';
 
-  // Optional: paste a free Web3Forms access key (250 free submissions/mo at https://web3forms.com)
-  // OR a Formspree/custom JSON POST URL in WAITLIST_ENDPOINT for one-click waitlist capture.
-  // When both are empty, submissions cleanly open a prefilled email to SolrenDynamics@gmail.com.
-  const WEB3FORMS_ACCESS_KEY = '';
+  // Web3Forms public client-side form identifier (routes Early Access leads to SolrenDynamics@gmail.com)
+  const WEB3FORMS_ACCESS_KEY = '6151f682-fb3d-4a1a-9ec8-d0a9632f158e';
   const WAITLIST_ENDPOINT = '';
   const SUPPORT_EMAIL = 'SolrenDynamics@gmail.com';
 
@@ -383,17 +381,24 @@
       product: 'Diocron Early Access',
     };
 
+    const submitBtn = $('btn-submit-waitlist');
+    const origBtnText = submitBtn ? submitBtn.textContent : '';
     const endpoint = WEB3FORMS_ACCESS_KEY
       ? 'https://api.web3forms.com/submit'
       : WAITLIST_ENDPOINT;
 
     if (endpoint) {
       try {
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Submitting...';
+        }
         const bodyObj = WEB3FORMS_ACCESS_KEY
           ? {
               access_key: WEB3FORMS_ACCESS_KEY,
               subject: `[Diocron Early Access] ${scheduler} (${servers} servers)`,
               from_name: 'Diocron Migration Analyzer',
+              botcheck: '',
               ...payload,
             }
           : payload;
@@ -402,7 +407,10 @@
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(bodyObj),
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || (WEB3FORMS_ACCESS_KEY && data.success === false)) {
+          throw new Error(data.message || `HTTP ${res.status}`);
+        }
         statusEl.className = 'form-status is-visible is-ok';
         statusEl.textContent =
           'Confirmed — you are on the Diocron Early Access & Founding License list. We will email you before the beta MSI drops.';
@@ -410,6 +418,11 @@
         return;
       } catch (err) {
         // Fall through to mailto backup so the user is never stuck
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origBtnText;
+        }
       }
     }
 
